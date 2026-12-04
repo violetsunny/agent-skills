@@ -4,6 +4,10 @@
 对应 references/rebuild-mode.md §9 复核票与 split-mode.md §6 结构校验。
 通用项（ids==chips/规则合规/深链/标签平衡）恒跑；期望值项（锚点序列/内容分布/doclist 计数/图号映射）
 须 --expect expect.json，无则显式报 SKIP。
+必检 SKIP 不得判总 PASS：缺 --expect、--expect 不完整（任一页缺 ids、任一子页缺 content_sections）、
+缺锚点导航且无期望 ids、缺 _inbound 且未声明 --no-inbound，均记 required SKIP 并 exit 1
+（--no-inbound 是显式 N/A 声明，须有依据：新建家族无既有入链页）。
+空 {} 或不完整 expect 不得靠 --no-inbound 蒙混 exit 0。
 secret 检测用通用正则（任何非脱敏占位的 sk- 令牌即 FAIL），不携带任何真实 key 前缀。
 
 用法:
@@ -61,7 +65,13 @@ def main():
     ap.add_argument("--expect", default=None)
     ap.add_argument("--out", default=None)
     ap.add_argument("--stub-marker", default="完整内容见")
+    ap.add_argument(
+        "--no-inbound",
+        action="store_true",
+        help="显式声明入链检查 N/A（新建家族无既有入链页），否则缺 _inbound 按必检 SKIP 处理",
+    )
     args = ap.parse_args()
+    required_skips = []
     root = Path(args.root).resolve()
     pages = args.pages
     parent = pages[0]
@@ -74,6 +84,19 @@ def main():
         if args.expect
         else None
     )
+    if expect is None:
+        required_skips.append(
+            "期望值项（锚点序列/内容分布/doclist 计数/图号映射）缺 --expect"
+        )
+    else:
+        for f in pages:
+            if not (expect.get(f) or {}).get("ids"):
+                required_skips.append(f"{f}: --expect 缺 ids（锚点序列必检）")
+        for f in pages[1:]:
+            if not (expect.get(f) or {}).get("content_sections"):
+                required_skips.append(
+                    f"{f}: --expect 缺 content_sections（子页内容无丢失必检）"
+                )
     cache = {}
 
     def read(name):
@@ -101,10 +124,15 @@ def main():
             log(
                 f"{f}: h2={ids} chips={chips} 期望={want} -> {'PASS' if ok else 'FAIL'}"
             )
-        else:
-            ok = (ids == chips) if nav else True
+        elif nav:
+            ok = ids == chips
             log(
                 f"{f}: h2={ids} chips={chips} (ids==chips) -> {'PASS' if ok else 'FAIL'}"
+            )
+        else:
+            required_skips.append(f"{f}: 无 anchor-chips 导航且未给期望 ids")
+            log(
+                f"{f}: h2={ids} chips={chips} -> SKIP（无导航且无期望 ids，必检未满足）"
             )
     if inb:
         pf, prefix = inb["page"], inb["family_prefix"]
@@ -117,8 +145,13 @@ def main():
             log(f"{pf} -> {tgt}#{anc}: {'PASS' if ok else 'FAIL'}")
         if not links:
             log(f"{pf} 无 {prefix}*#sNN 入链 FAIL")
+    elif args.no_inbound:
+        log("入链深链检查 N/A（--no-inbound 显式声明：新建家族无既有入链页）")
     else:
-        log("入链深链检查 SKIP（--expect._inbound 未给）")
+        required_skips.append(
+            "入链深链检查（--expect._inbound 未给且未声明 --no-inbound）"
+        )
+        log("入链深链检查 SKIP（--expect._inbound 未给，必检未满足）")
 
     log("\n=== 2 内容无丢失 ===")
     if expect:
@@ -165,7 +198,7 @@ def main():
             tot_p = len(re.findall(r"<pre\b", read(f)))
             log(f"  {f}: 全页 table={tot_t} pre={tot_p} | 分节(table,pre)={per}")
     else:
-        log("SKIP（--expect 未给）")
+        log("SKIP（--expect 未给或为空）")
 
     log("\n=== 3 文档清单 ===")
 
@@ -202,7 +235,7 @@ def main():
         for f in pages:
             log(f"  {f} 清单: {dl[f]}")
     else:
-        log("SKIP（--expect 未给）")
+        log("SKIP（--expect 未给或为空）")
 
     log("\n=== 4 图号与 iframe ===")
     if expect:
@@ -223,7 +256,7 @@ def main():
                 f"iframe={srcs} 期望={e.get('artifact')} -> {'PASS' if ok else 'FAIL'}"
             )
     else:
-        log("SKIP（--expect 未给）")
+        log("SKIP（--expect 未给或为空）")
 
     log("\n=== 5 规则合规 ===")
     check_files = pages + (
@@ -288,11 +321,13 @@ def main():
         log(f"{f}: {' '.join(row)} -> {'PASS' if ok else 'FAIL'}")
 
     fails = sum(1 for l in OUT if l.endswith("FAIL"))
-    log(f"\n合计 FAIL: {fails}")
+    log(f"\n合计 FAIL: {fails} | 必检 SKIP: {len(required_skips)}")
+    for s in required_skips:
+        log(f"  [REQUIRED-SKIP] {s}")
     out_path = Path(args.out) if args.out else root / "family_review_output.txt"
     out_path.write_text("\n".join(OUT) + "\n", encoding="utf-8")
     print(f"written {out_path}")
-    return 1 if fails else 0
+    return 1 if (fails or required_skips) else 0
 
 
 if __name__ == "__main__":

@@ -10,11 +10,18 @@
   - git 基线不可用（非 git 仓库且未给 --baseline-dir）或单页不在基线（新建页）→
     该页 ids_match / 旧外链比对 SKIP 并显式记录，不误报。
   - problems 非空 → exit 1。输出 JSON 含 skips 清单（失败可见）。
+  - 必检项声明：--require-baseline（重建模式必带）把「基线不可用」与「单页基线缺失且未声明
+    --new-page」两类 SKIP 升级为 problem（防 --git-prefix 写错/引用无效导致全页静默 SKIP）；
+    --require-index（家族/站点交付必带）把「index.html 不存在」SKIP 升级为 problem。
+    未声明的 SKIP 仍须人工判 N/A 依据，exit 0 不等于总 PASS（见 references/task-flow.md）。
 
 用法:
   python3 wrap_up_scan.py <root> [--pages-glob '*.html'] [--git-ref HEAD] [--git-prefix '']
       [--baseline-dir DIR] [--articles-prefix '../../articles/'] [--subtitle-marker '']
       [--receipt-dir validation/archify] [--exclude NAME]... [--out wrap_up_scan.json]
+      [--require-baseline] [--require-index] [--new-page NAME]...
+--new-page：显式声明新建页（stem 或文件名，可重复，如拆分子页）；--require-baseline 下
+  基线缺失页只有在此清单内才记 SKIP，否则记 problem。
 --git-prefix：root 不是 git 仓库根时补路径前缀（如 sub/dir/）。
 --subtitle-marker：promote 追加句标记（rebuild-mode §4），空则跳过该项。
 --articles-prefix：内容外链前缀，空则跳过外链项。--exclude：排除页名（stem 或文件名，如非 archify- 前缀的 artifact）。
@@ -59,9 +66,26 @@ def main():
     ap.add_argument("--receipt-dir", default="validation/archify")
     ap.add_argument("--exclude", action="append", default=[])
     ap.add_argument("--out", default=None)
+    ap.add_argument(
+        "--require-baseline",
+        action="store_true",
+        help="基线不可用时按 problem 处理（重建模式必检）",
+    )
+    ap.add_argument(
+        "--require-index",
+        action="store_true",
+        help="index.html 缺失时按 problem 处理（家族/站点交付必检）",
+    )
+    ap.add_argument(
+        "--new-page",
+        action="append",
+        default=[],
+        help="显式声明新建页（可重复）；--require-baseline 下未声明的基线缺失按 problem",
+    )
     args = ap.parse_args()
     root = Path(args.root).resolve()
     excluded = {e[:-5] if e.endswith(".html") else e for e in args.exclude}
+    new_pages = {e[:-5] if e.endswith(".html") else e for e in args.new_page}
     pages = sorted(
         f.stem
         for f in root.glob(args.pages_glob)
@@ -70,6 +94,7 @@ def main():
         and f.stem not in excluded
     )
     skips = []
+    problems = []
     baseline_dir = Path(args.baseline_dir).resolve() if args.baseline_dir else None
     git_ok = False
     if baseline_dir is None:
@@ -78,9 +103,13 @@ def main():
         )
         git_ok = r.returncode == 0
         if not git_ok:
-            skips.append(
-                "git 基线不可用（非 git 仓库且未给 --baseline-dir）：ids_match/旧外链比对全 SKIP"
-            )
+            msg = "git 基线不可用（非 git 仓库且未给 --baseline-dir）：ids_match/旧外链比对全 SKIP"
+            if args.require_baseline:
+                problems.append(
+                    msg.replace("全 SKIP", "全 SKIP（--require-baseline 必检未满足）")
+                )
+            else:
+                skips.append(msg)
     art_re = (
         re.compile(r'href="(' + re.escape(args.articles_prefix) + r'[^"]+)"')
         if args.articles_prefix
@@ -90,7 +119,6 @@ def main():
         skips.append("--articles-prefix 为空：外链守恒/断链检查 SKIP")
 
     pages_rec = {}
-    problems = []
     for page in pages:
         html = (root / f"{page}.html").read_text(encoding="utf-8")
         if baseline_dir is not None:
@@ -101,7 +129,13 @@ def main():
         else:
             old = None
         if old is None and (git_ok or baseline_dir is not None):
-            skips.append(f"{page}: 不在基线（新建页），ids_match/旧外链比对 SKIP")
+            if args.require_baseline and page not in new_pages:
+                problems.append(
+                    f"{page}: 基线缺失且未用 --new-page 声明为新建页"
+                    "（--require-baseline 必检未满足，核 --git-ref/--git-prefix/--baseline-dir）"
+                )
+            else:
+                skips.append(f"{page}: 不在基线（新建页），ids_match/旧外链比对 SKIP")
         old_h2 = H2_RE.findall(old) if old is not None else []
         new_ids = H2_RE.findall(html)
         iframes = re.findall(r'src="(archify-[^"]+\.html)"', html)
@@ -219,7 +253,11 @@ def main():
             "broken": index_broken,
         }
     else:
-        skips.append("index.html 不存在：index 收录检查 SKIP")
+        msg = "index.html 不存在：index 收录检查 SKIP"
+        if args.require_index:
+            problems.append(msg + "（--require-index 必检未满足）")
+        else:
+            skips.append(msg)
 
     out = {
         "pages": pages_rec,
