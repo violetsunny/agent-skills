@@ -40,7 +40,10 @@ out = os.environ["OUT"]
 keep = not out.startswith("/tmp/measure_iframe_")
 
 OFFLINE = [
-    "--host-resolver-rules=MAP * ~NOTFOUND",
+    # 代理黑洞：一切请求只到本机死端口，零出站、零 DNS 尝试。
+    # 禁 --host-resolver-rules：解析/连接尝试本身仍被零信任 DLP 捕获（2026-11-27 用户纠正）。
+    "--proxy-server=127.0.0.1:1",
+    "--proxy-bypass-list=<-loopback>",
     "--disable-background-networking", "--disable-component-update",
     "--disable-sync", "--disable-domain-reliability", "--disable-breakpad",
     "--no-first-run", "--no-default-browser-check",

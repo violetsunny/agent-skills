@@ -36,13 +36,15 @@
 ## headless 断网参数（验证一律加）
 
 ```
---host-resolver-rules="MAP * ~NOTFOUND"
+--proxy-server=127.0.0.1:1 --proxy-bypass-list=<-loopback>
 --disable-background-networking --disable-component-update --disable-sync
 --disable-domain-reliability --disable-breakpad --no-first-run --no-default-browser-check
 --disable-features=Translate,OptimizationHints,MediaRouter,DomainReliability
 ```
 
-measure_iframe_height.sh 已内置。手动 Chrome 截图/渲染验证时同样全套带上。
+代理黑洞：一切请求只到本机死端口，零出站、零 DNS 尝试。**禁 `--host-resolver-rules="MAP * ~NOTFOUND"`**——解析/连接尝试本身仍被零信任 DLP 捕获（2026-11-27 用户纠正，旧口径已废弃）。
+
+measure_iframe_height.sh / measure_shell_bottoms.py / audit_iframe_overflow.py 已内置。手动 Chrome 截图/渲染验证时同样全套带上。
 
 ## 离线化后验证
 
