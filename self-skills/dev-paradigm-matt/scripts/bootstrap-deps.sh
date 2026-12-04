@@ -1,6 +1,9 @@
 #!/bin/bash
 # dev-paradigm 依赖 skill 自动初始化：npx skills 生态（skills.sh CLI），面向分发环境冷启动
 # 用法: bootstrap-deps.sh <skill_name>...   按名补装缺失 skill（幂等：已装跳过）
+# 已装判定: $HOME/.agents/skills/<name>/SKILL.md 存在（空目录或只有其他文件不算已装）
+# 成功判定: npx 退出码 0 且安装后 SKILL.md 存在，二者缺一即 FAILED
+# 回归测试: bash test-bootstrap-deps.sh（隔离 HOME + 模拟 npx，不触网）
 #       bootstrap-deps.sh --all             冷启动：全量安装所有路由目标 skill
 # 前置: node/npx 可用、github 网络可达；安装位置 $HOME/.agents/skills/（npx skills -g）
 # 报告: [DEP-INIT-OK] 已安装 | [DEP-INIT-RUN] npx 安装执行中 | [DEP-INIT-DONE] 安装成功 |
@@ -46,7 +49,7 @@ fi
 missing=()
 rc=0
 for name in "$@"; do
-  if [ -d "$RUNTIME_SKILLS/$name" ]; then
+  if [ -f "$RUNTIME_SKILLS/$name/SKILL.md" ]; then
     echo "[DEP-INIT-OK] ${name}（已安装）"
     continue
   fi
@@ -74,15 +77,18 @@ if [ "${#missing[@]}" -gt 0 ]; then
     done
     [ -n "$names" ] || continue
     # 日志有意保留不清理：FAILED 时 tail 排查用，靠系统 /tmp 周期清理
-    log="/tmp/dep-init-$(date +%s)-$$.log"
+    # 文件名带源名：同秒同 PID 装多个源时日志互不覆盖
+    src_slug=${src//\//_}
+    log="/tmp/dep-init-$(date +%s)-$$-${src_slug}.log"
     echo "[DEP-INIT-RUN] npx skills@latest add $src --skill $names -g -y（日志: ${log}）"
     # 必须在 $HOME 下执行；必须 env -u XDG_STATE_HOME（否则 lock 路径被劫持，exit 0 静默空跑）
     ( cd "$HOME" && env -u XDG_STATE_HOME npx -y skills@latest add "$src" --skill $names -g -y ) >"$log" 2>&1
+    npx_rc=$?
     for n in $names; do
-      if [ -d "$RUNTIME_SKILLS/$n" ]; then
+      if [ "$npx_rc" -eq 0 ] && [ -f "$RUNTIME_SKILLS/$n/SKILL.md" ]; then
         echo "[DEP-INIT-DONE] $n"
       else
-        echo "[DEP-INIT-FAILED] ${n}（npx 安装后目录仍缺失；检查网络/node，日志尾部如下，或手动安装）"
+        echo "[DEP-INIT-FAILED] ${n}（npx 退出码 ${npx_rc}，安装后 SKILL.md 仍缺失或安装报错；检查网络/node，日志尾部如下，或手动安装）"
         tail -5 "$log" | sed 's/^/    /'
         rc=1
       fi

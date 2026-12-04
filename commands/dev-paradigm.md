@@ -14,7 +14,9 @@ $ARGUMENTS
 2. 给出最短合理路径，不为小任务引入多余步骤
 3. 直接调用最合适的 skill 开始推进
 
-路由到任何目标 skill 前，先确认它已安装（`[ -d "$HOME/.agents/skills/<name>" ]`）；缺失时执行 `~/.agents/skills/dev-paradigm-matt/scripts/bootstrap-deps.sh <缺失名>...` 自动初始化（npx skills 生态补装，幂等；新环境冷启动可用 `--all` 全量），装完复查目录再路由；仅当脚本不可用或报 `[DEP-INIT-FAILED]`/`[DEP-INIT-MISS]`/`[DEP-INIT-FATAL]` 时才输出 `[DEP-MISSING] <name>` 转人工（FATAL=缺 npx，先装 node；MARKET 项=内部市场 skill，用 skill_marketplace 装或忽略，不阻塞），提示用户手动安装或经确认改走其他可用路径。
+路由到任何目标 skill 前，先确认它已安装（`[ -f "$HOME/.agents/skills/<name>/SKILL.md" ]`，空目录或只有其他文件不算已装）；缺失时执行 `~/.agents/skills/dev-paradigm-matt/scripts/bootstrap-deps.sh <缺失名>...` 自动初始化（npx skills 生态补装，幂等；新环境冷启动可用 `--all` 全量），装完复查 `SKILL.md` 再路由；仅当脚本不可用或报 `[DEP-INIT-FAILED]`/`[DEP-INIT-MISS]`/`[DEP-INIT-FATAL]` 时才输出 `[DEP-MISSING] <name>` 转人工（FAILED=npx 非零退出或装后仍缺 `SKILL.md`；FATAL=缺 npx，先装 node；MARKET 项=内部市场 skill，用 skill_marketplace 装或忽略，不阻塞），提示用户手动安装或经确认改走其他可用路径。
+
+提交与外发授权门适用于所有路径和被调用 skill：仅用户明确要求提交时才能 commit；未授权时跳过下游自动提交、保留工作树。审批执行计划不等于授权提交。`to-spec`/`to-tickets` 等会把产物发布到 setup 配置的 issue tracker：tracker 为远程平台（GitHub/Linear 等）时，发布前必须向用户确认目标 tracker 与外发范围，未确认不发布；用户禁止上传/外发时不发布，改本地文件（`.scratch/`）或仅在对话内输出产物。
 
 ## 路由规则
 
@@ -22,7 +24,7 @@ $ARGUMENTS
 
 不靠主观判断，先检查是否已初始化，全部满足才算完成：仓库根有 `CLAUDE.md` 或 `AGENTS.md` 且其中已有 `## Agent skills` 区块；存在 `docs/agents/issue-tracker.md` 与 `docs/agents/domain.md`；若安装了 `triage` 还存在 `docs/agents/triage-labels.md`。
 
-缺任一核心项即按"未初始化"处理——包括"文件都在、只缺 `## Agent skills` 区块"的情况，禁止以"其余齐全"为由跳过：先执行 `setup-matt-pocock-skills`（默认选择：追加到 `AGENTS.md`（仓库没有 `AGENTS.md` 时按 setup skill 自身规则处理）、Issue tracker 用 Local markdown、triage 用默认五标签、domain 用 single-context，无需逐项询问），再继续判断需求层。
+缺任一核心项即按"未初始化"处理，包括仅缺 `## Agent skills` 区块。只读调查/审查或用户禁止写入时仅报告缺口，不初始化或修改仓库；需初始化且允许写入时先检查并保留已有配置，存在 tracker、领域布局或目标文件选择分歧时问用户，仅补缺项；无既有选择时按 setup 的调查和确认流程执行，再判断需求层。
 
 ### 2. 需求层
 
@@ -54,13 +56,13 @@ $ARGUMENTS
 
 满足任一项进入本层而非直接实现：跨模块协调且实现顺序互相影响；跨天推进、靠聊天上下文难以稳定传递；需多人协作或进 issue tracker 持续跟踪；需求虽清楚但还列不出稳定的实现边界/拆分顺序/验收项。
 
-满足任一项按序执行 `to-spec` → `to-tickets`（产出即 agent-ready，不再 triage；`triage` 只处理外来原始 issue/PR，仅当工作来自外来 issue 队列时才先走它再汇入本层）：需要正式验收项或非目标说明；需拆成多个可跟踪子项；需显式管理优先级/状态/阻塞依赖；用户明确要求 Spec、tickets 或 issue tracker 条目。用户明确说"不需要继续访谈，直接转规格"时直接从 `to-spec` 开始。
+满足任一项进入正式规格：需要正式验收项或非目标说明；需拆成多个可跟踪子项；需显式管理优先级/状态/阻塞依赖；用户明确要求 Spec、tickets 或 issue tracker 条目。按产出需求分流，不默认串满两步：只需沉淀 Spec（不需拆票或 tracker 跟踪，或用户明确只要 Spec）→ 只跑 `to-spec`，禁止自动接 `to-tickets`；需要 tickets（拆多个可跟踪子项、显式管理优先级/状态/阻塞依赖，或用户明确要 tickets/tracker 条目）→ `to-spec` → `to-tickets`。已有 Spec 不重复生成。产出即 agent-ready，不再 triage；`triage` 只处理外来原始 issue/PR，仅当工作来自外来 issue 队列时才先走它再汇入本层。用户明确说"不需要继续访谈，直接转规格"时直接从 `to-spec` 开始。
 
 规格后分流：
 
 1. 有规格但任务大到无从下手（需依赖图/垂直切片/checkpoint）→ 补 `planning-and-task-breakdown`（与 `to-tickets` 分工：票据进 tracker，它产执行计划；已有票据或计划不重复拆，已有未完成计划禁止覆盖、停下问）
 2. 质量标准需成文数字门槛、或后续要批量/自主执行 → 补 `constraint-driven-development`
-3. 设计新 API、模块边界或前后端契约 → 补 `api-and-interface-design`（契约优先、只增不改、幂等键）
+3. 设计新 API、模块边界或前后端契约，涉及既有对外接口兼容性，或需契约先行支持多方并行开发 → 补 `api-and-interface-design`（契约优先、只增不改、幂等键）
 
 架构分流（重点是边界设计而非票据流转，满足任一）：新模块/大重构 → `codebase-design`；陌生老项目/超大工作量 → `wayfinder`；领域概念、对象关系或职责边界仍混乱 → 补 `domain-modeling`；实现重点是 Spring Boot controller/service/repository/JPA/REST 异常处理等常见后端模式 → 补 `spring-boot-patterns`。
 
@@ -85,7 +87,7 @@ $ARGUMENTS
 
 Spring Boot 应用且实现集中在 controller/service/repository/REST API/异常处理/JPA 等后端惯例时，先参考 `spring-boot-patterns` 再进入 `implement`；其余 Java 专项按"技术栈叠加"节路由。
 
-批量/自主执行安全协议——硬前提缺一即停：已有正式 Spec 或确认过的执行计划（README/聊天记录不算）；git 基线干净；拿到对计划的单次明确审批（含糊回应不算批准）。执行期每任务独立提交、只 stage 本任务文件、禁 `git add -A`；提交止步于本地 commit，禁止 `git push`（由用户审查后人工执行）；测试修不好、规格歧义、高风险不可逆操作（认证/数据迁移/支付/删除/部署/secrets）三类必须停下问用户，停下后由用户重新唤起续跑。
+批量/自主执行安全协议——硬前提缺一即停：已有正式 Spec 或确认过的执行计划（README/聊天记录不算）；git 基线干净；拿到对计划的单次明确审批（含糊回应不算批准）。仅用户明确授权提交时每任务独立提交、只 stage 本任务文件、禁 `git add -A`；禁止 `git push`；测试修不好、规格歧义、高风险不可逆操作（认证/数据迁移/支付/删除/部署/secrets）三类必须停下问用户，停下后由用户重新唤起续跑。
 
 复杂 Bug、回归或性能问题且根因不明、现象不稳定、牵涉性能/并发/时序/环境差异 → `diagnosing-bugs`。Bug 处理内化规则：
 
@@ -97,10 +99,8 @@ Spring Boot 应用且实现集中在 controller/service/repository/REST API/异�
 阻塞点明确是 merge/rebase/cherry-pick 冲突（非业务逻辑）时按内化流程处理，不路由外部 skill：
 
 1. 看清状态：git status、冲突文件清单、两侧提交历史
-2. 为每处冲突追溯一手来源（commit message、PR、原始 issue），理解两侧意图后再裁决
-3. 逐 hunk 解决：能保留双方意图就都保留；不兼容时按本次合并的既定目标选择并记录取舍；不发明新行为；始终解决到底，不 `--abort`
-4. 运行项目已有自动检查（typecheck → tests → format），修掉合并引入的问题
-5. 收尾：stage 全部解决结果后提交；rebase 场景 continue 直到全部 commit 重放完成
+2. 为每处冲突追溯一手来源（commit message、PR、原始 issue），列出双方意图、可选方案和影响，交用户逐项裁决；未裁决前不修改冲突内容、不 stage、不 continue、不提交、不 abort
+3. 仅在用户授权处理后按裁决解决，遵守项目保护规则，不擅自改动无关内容；运行适用检查并汇报结果。stage、continue 或 commit 须分别获得相应操作授权
 
 ### 5. 质量校验层
 
@@ -111,6 +111,8 @@ Spring Boot 应用且实现集中在 controller/service/repository/REST API/异�
 功能与规格检查：有 Spec/tickets 时每一项都能对应到实现结果；无 Spec 时对照已确认需求逐项说明做到/未做到/有偏差；发现缺口明确回流点。
 
 实现后统一做：`code-review` + `ponytail-review`（过度工程审查只找可删除的复杂度，只列不改，不替代前两轴）；可删项需实际动手简化时用 `code-simplification`（保行为实改、每步跑测试、失败即回退）；跑仓库已有 lint/typecheck/tests/build 验证。
+
+未提交改动也必须审查：先确定范围，分别检查 `git diff`、`git diff --cached` 和范围内未跟踪文件；若 `code-review` 仅支持已提交 diff，则另按 Standards 和 Spec/已确认需求两轴审查这些改动，记录范围与结果。不能为运行 review 擅自提交，也不能用已提交 diff 冒充覆盖工作树。
 
 review 结论统一分级并按杠杆排序：标签 Critical/必改/Nit/Optional/FYI；排序结构问题 > 正确性 > 安全 > 性能 > 可读性 > nit；批准标准是"明确改善整体代码健康"不要求完美；死代码列出后先问再删；拒绝"以后清理"。
 

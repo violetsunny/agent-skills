@@ -15,16 +15,18 @@ description: >
 
 不要为了“走完整流程”而引入无意义步骤。任务小就走短路径，任务大才补齐规格、票据、架构和治理。
 
+提交与外发授权门适用于所有路径和被调用 skill：仅用户明确要求提交时才能 commit；未授权时跳过下游自动提交、保留工作树。审批执行计划不等于授权提交。`to-spec`/`to-tickets` 等会把产物发布到 setup 配置的 issue tracker：tracker 为远程平台（GitHub/Linear 等）时，发布前必须向用户确认目标 tracker 与外发范围，未确认不发布；用户禁止上传/外发时不发布，改本地文件（`.scratch/`）或仅在对话内输出产物。
+
 路由主干按层组织；技术栈专项（Java/Spring Boot、前端）不进默认路径，命中触发条件时按 `references/tech-stack-overlays.md` 叠加。
 
 ## 执行前依赖检查
 
-本 skill 按需把工作路由到其他 skill，依赖检查发生在**路由时**：路由到某个目标 skill 前，先确认它已安装在运行时 `~/.agents/skills/`：
+本 skill 按需把工作路由到其他 skill，依赖检查发生在**路由时**：路由到某个目标 skill 前，先确认它已安装在运行时 `~/.agents/skills/`（判定标准是 `<name>/SKILL.md` 存在，空目录或只有其他文件不算已装）：
 
 ```bash
 # 路由前把 s 替换为实际目标 skill 名，例如 s='to-spec'
 s='<路由目标 skill>'
-[ -d "$HOME/.agents/skills/$s" ] || printf '[DEP-MISSING] %s\n' "$s"
+[ -f "$HOME/.agents/skills/$s/SKILL.md" ] || printf '[DEP-MISSING] %s\n' "$s"
 ```
 
 路由目标（按需依赖，matt-skills 系列为主干）：`setup-matt-pocock-skills`、`triage`、`grill-me`、`grill-with-docs`、`to-spec`、`to-tickets`、`domain-modeling`、`codebase-design`、`prototype`、`implement`、`tdd`、`diagnosing-bugs`、`code-review`、`java-code-review`、`zh-code-reviewer`、`improve-codebase-architecture`、`spring-boot-patterns`、`wayfinder`、`handoff`、`retro`、`research`。
@@ -44,9 +46,9 @@ s='<路由目标 skill>'
   ```
 
   - `[DEP-INIT-OK]`（已装跳过）/`[DEP-INIT-RUN]`（安装中）→ 无需动作，等终态标签
-  - `[DEP-INIT-DONE]` → 复查目录存在再继续路由
-  - `[DEP-INIT-FAILED]`/`[DEP-INIT-MISS]`/`[DEP-INIT-FATAL]`（FATAL=npx 不可用或 HOME 未设）→ 提示用户手动安装（`cd ~ && env -u XDG_STATE_HOME npx -y skills@latest add <owner/repo> --skill <name> -g -y`，源映射见脚本 `source_of`；FATAL 先装 node），或经用户确认改走其他可用路径
-  - `[DEP-INIT-MARKET]`（`zh-code-reviewer`，美的内部市场 skill，非 github 源）→ 内部环境用 `skill_marketplace(action='install')`，其他环境忽略（可选增强，不阻塞主流程）；MARKET 项路由前同样复查目录存在，缺失改走其他评审 skill（如 `code-review`）
+  - `[DEP-INIT-DONE]`（npx 退出码 0 且 `SKILL.md` 已落地）→ 复查 `SKILL.md` 存在再继续路由
+  - `[DEP-INIT-FAILED]`（npx 非零退出，或装后仍缺 `SKILL.md`）/`[DEP-INIT-MISS]`/`[DEP-INIT-FATAL]`（FATAL=npx 不可用或 HOME 未设）→ 提示用户手动安装（`cd ~ && env -u XDG_STATE_HOME npx -y skills@latest add <owner/repo> --skill <name> -g -y`，源映射见脚本 `source_of`；FATAL 先装 node），或经用户确认改走其他可用路径
+  - `[DEP-INIT-MARKET]`（`zh-code-reviewer`，美的内部市场 skill，非 github 源）→ 内部环境用 `skill_marketplace(action='install')`，其他环境忽略（可选增强，不阻塞主流程）；MARKET 项路由前同样复查 `SKILL.md` 存在，缺失改走其他评审 skill（如 `code-review`）
 
 ## 总图
 
@@ -78,16 +80,7 @@ s='<路由目标 skill>'
 
 ### 未初始化时
 
-如果未满足上述标准，先执行一次：
-
-1. `setup-matt-pocock-skills`
-
-执行时采用以下默认选择，无需再逐项询问用户：
-
-1. 目标文件：追加到 `AGENTS.md`（仓库没有 `AGENTS.md` 时，按 setup skill 自身规则处理）
-2. Issue tracker：Local markdown（`.scratch/`）
-3. Triage labels：默认五标签（若安装了 `triage`）
-4. Domain docs：single-context
+只读调查/审查或用户禁止写入时，仅报告初始化缺口，不运行会修改仓库的 setup。其他需要初始化且允许写入的任务，先检查并保留已有配置；存在 tracker、领域布局或目标文件选择分歧时问用户，仅补缺项；无既有选择时按 `setup-matt-pocock-skills` 的调查和确认流程执行。
 
 只有在检查失败或用户明确要求重建初始化时才需要这一步，不要每次开发都重复跑。
 
@@ -181,18 +174,19 @@ s='<路由目标 skill>'
 3. 任务状态、优先级、阻塞依赖需要被显式管理
 4. 用户明确要求产出 Spec、tickets 或 issue tracker 条目
 
-按顺序：
+按产出需求分流，不默认串满两步：
 
-1. `to-spec`
-2. `to-tickets`
+1. 只需 Spec（仅命中第 1 项，或用户明确只要 Spec）：只跑 `to-spec`，禁止自动接 `to-tickets`
+2. 需要 tickets（命中第 2/3 项，或用户明确要 tickets/tracker 条目）：`to-spec` → `to-tickets`
+
+已有 Spec 不重复生成。
 
 `triage` 不接在 `to-tickets` 之后：它只处理外来原始 issue/PR，`to-tickets` 产出的票据已是 agent-ready，直接进 `implement`。仅当工作来自外来 issue 队列时，才先走 `triage` 再汇入规格/票据层。
 
 出口：
 
 1. 正式 Spec
-2. 带阻塞依赖的任务清单
-3. 优先级与状态明确
+2. 需要 tickets 时：带阻塞依赖的任务清单，优先级与状态明确
 
 ### 需要执行计划拆分
 
@@ -331,7 +325,7 @@ Java/Spring Boot 的 REST 实现细节走技术栈叠加表（`api-contract-revi
 2. git 基线干净（无未提交改动混入）
 3. 拿到用户对计划的单次明确审批——含糊回应（“嗯”“差不多”）不算批准
 
-执行期规则：每任务独立提交、只 stage 本任务文件、禁 `git add -A`；提交止步于本地 commit，禁止执行 `git push`——push 由用户审查后人工执行；出现以下任一类情况必须停下问用户：测试修不好、规格歧义、高风险不可逆操作（认证/数据迁移/支付/删除/部署/secrets）。停下后由用户重新唤起，从下一未完成任务续跑。
+执行期规则：仅用户明确授权提交时每任务独立提交、只 stage 本任务文件、禁 `git add -A`；禁止执行 `git push`——push 由用户审查后人工执行；出现以下任一类情况必须停下问用户：测试修不好、规格歧义、高风险不可逆操作（认证/数据迁移/支付/删除/部署/secrets）。停下后由用户重新唤起，从下一未完成任务续跑。
 
 ### Bug / 回归
 
@@ -353,10 +347,8 @@ Stop-the-Line 规则：实现或验证期出现意外（测试挂了、构建断
 当阻塞点明确是 merge / rebase / cherry-pick 冲突，而不是业务逻辑本身时，直接按以下流程处理，不路由外部 skill：
 
 1. 看清 merge/rebase 当前状态：git status、冲突文件清单、两侧提交历史
-2. 为每处冲突追溯一手来源：读 commit message、PR、原始 issue/ticket，理解两侧改动各自意图后再裁决
-3. 逐 hunk 解决：能保留双方意图就都保留；不兼容时按本次合并的既定目标选择并记录取舍；不发明新行为；始终解决到底，不 `--abort`
-4. 发现并运行项目已有的自动检查（typecheck → tests → format），修掉合并引入的问题
-5. 收尾：stage 全部解决结果后提交；rebase 场景 continue 直到全部 commit 重放完成
+2. 为每处冲突追溯一手来源，列出双方意图、可选方案和影响，交用户逐项裁决；未裁决前不修改冲突内容、不 stage、不 continue、不提交、不 abort
+3. 仅在用户授权处理后按裁决解决，遵守项目保护规则，不擅自改动无关内容；运行适用检查并汇报结果。stage、continue 或 commit 须分别获得相应操作授权
 
 ## 5. 质量校验层
 
@@ -398,6 +390,8 @@ Bug 修复类改动按 Prove-It 规则验收：必须存在一个“无修复则
 5. 可删项需要实际动手简化时，用 `code-simplification`：保持行为不变、增量应用、每步跑测试，失败即回退
 
 三轴分工：`code-review` 管 Standards（项目规范）与 Spec（忠实实现需求），`ponytail-review` 管过度工程（可删除的复杂度），互补不替代。
+
+未提交改动也必须审查：先确定范围，分别检查 `git diff`、`git diff --cached` 和范围内未跟踪文件；若 `code-review` 仅支持已提交 diff，则另按 Standards 和 Spec/已确认需求两轴审查这些改动，记录范围与结果。不能为运行 review 擅自提交，也不能用已提交 diff 冒充覆盖工作树。
 
 review 结论统一用分级标签输出并按杠杆排序：
 
@@ -572,7 +566,7 @@ CI/CD 管道配置按公司统一要求编写，部署发版走公司 DevOps 平
 1. `grill-with-docs`（或需显式确认门时 `interview-me`）
 2. `domain-modeling`（如有必要）
 3. `to-spec`
-4. `to-tickets` / `planning-and-task-breakdown`（产出即 agent-ready，不再 triage；仅外来原始 issue 才先走 `triage`）
+4. `to-tickets` / `planning-and-task-breakdown`（仅需拆票或执行计划时；只需 Spec 则止于上一步。产出即 agent-ready，不再 triage；仅外来原始 issue 才先走 `triage`）
 5. `constraint-driven-development`（如需质量线契约）
 6. `implement`（叠加 `ponytail` + `incremental-implementation`）
 7. `code-review` + `ponytail-review`（大改动扇出评审）

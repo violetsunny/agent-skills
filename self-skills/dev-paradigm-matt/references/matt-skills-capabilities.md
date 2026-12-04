@@ -56,7 +56,7 @@ dev-paradigm-matt 路由目标的能力 catalog。路由选型拿不准某个目
 - 定位：把当前对话综合成 spec 发到 tracker，不做访谈只做合成。
 - 触发：用户 slash `/to-spec`。
 - 流程：先探索代码库（用术语表词汇、尊重 ADR）→勾画测试 seam（复用既有、尽量高层、越少越好理想为 1）并向用户确认（唯一反问点）→按模板写 Problem/Solution/编号 User Stories/Implementation Decisions/Testing Decisions（只测外部行为）/Out of Scope→发布打 ready-for-agent 标签。
-- 机制：明确禁止访谈用户；正文禁写文件路径和代码片段（易过期），prototype 决策密集片段例外；产出即 agent-ready，无需再 triage。
+- 机制：明确禁止访谈用户；正文禁写文件路径和代码片段（易过期），prototype 决策密集片段例外；产出即 agent-ready，无需再 triage。发布受外发授权门约束：远程 tracker 须先确认，用户禁止上传时改本地文件或仅对话内输出。
 - 产物：tracker 上一条带 ready-for-agent 标签的 spec issue。
 
 ### to-tickets
@@ -69,9 +69,9 @@ dev-paradigm-matt 路由目标的能力 catalog。路由选型拿不准某个目
 ### implement
 - 定位：逐票执行器，单上下文实现一块工作。
 - 触发：用户 slash `/implement`。
-- 流程：拉 ticket 先报标题（歧义反问）→在预约定 seam 上调 tdd 红绿推进→定期跑类型检查和单测、结束跑全量→提交当前分支→调 code-review 双轴评审、修复追加 commit。
-- 机制：SKILL.md 仅 17 行极简骨架，重活委派 tdd + code-review；多会话逐票路线票间 /clear、每票全新窗口，单会话短路径直接原上下文实现。上游顺序有冲突：SKILL.md 为先 commit 后 code-review、修复追加 commit，根 README 却写 review 后 commit；以 SKILL.md 为准并留意歧义。
-- 产物：当前分支实现 commit + 评审修复 commit。
+- 流程：拉 ticket 先报标题（歧义反问）→在预约定 seam 上调 tdd 红绿推进→定期跑类型检查和单测、结束跑全量→调 code-review 双轴评审→仅用户授权时提交当前分支，修复追加 commit。
+- 机制：SKILL.md 仅 17 行极简骨架，重活委派 tdd + code-review；多会话逐票路线票间 /clear、每票全新窗口，单会话短路径直接原上下文实现。顺序以 SKILL.md 为准：先 code-review 后 commit；commit 受提交授权门约束，未授权不提交、保留工作树。
+- 产物：评审后的实现 commit + 评审修复 commit（均以用户授权提交为前提）。
 
 ### implement-spec
 - 定位：编排器模式，一次实现整个 spec。
