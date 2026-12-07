@@ -59,3 +59,23 @@ OpenSpec、diagram-design、andrej-karpathy-skills、i-have-adhd、claude-code-j
 ## 磁盘占用参考（2026-11-14）
 
 合计约 **5.1G**。最大三项：archify 2.4G、hyperframes 866M、scientific-agent-skills 754M。清理需用户人工决策。
+
+## 批量 npx 安装（参考命令，未实测）
+
+将 20 个源仓库的 skill 经 skills CLI 批量安装到 `~/.agents/skills/`（从 GitHub 拉取，与本目录本地克隆无关，不修改 `key-skills-git/`）：
+
+```bash
+cd ~ && for repo in \
+  affaan-m/ECC Fission-AI/OpenSpec addyosmani/agent-skills multica-ai/andrej-karpathy-skills \
+  anthropics/skills tt-a1i/archify JimLiu/baoyu-skills JuliusBrussee/caveman \
+  decebals/claude-code-java cathrynlavery/diagram-design zarazhangrui/frontend-slides heygen-com/hyperframes \
+  ayghri/i-have-adhd mattpocock/skills DietrichGebert/ponytail hugohe3/ppt-master \
+  K-Dense-AI/scientific-agent-skills obra/superpowers nextlevelbuilder/ui-ux-pro-max-skill vercel-labs/agent-skills; do
+  env -u XDG_STATE_HOME npx -y skills@latest add "$repo" -g -y
+done
+```
+
+注意：
+
+1. 必须在 `$HOME` 下执行且带 `env -u XDG_STATE_HOME`，否则 lock 路径被劫持，exit 0 静默空跑（bootstrap-deps.sh 已验证的坑）。
+2. 不带 `--skill` 会安装该仓库**全部** skill：ECC 1068 个、scientific-agent-skills 177 个会灌满运行时目录。按需精选改用 `env -u XDG_STATE_HOME npx -y skills@latest add <owner/repo> --skill <name1> <name2> -g -y`。

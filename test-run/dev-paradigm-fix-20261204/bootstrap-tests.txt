@@ -1,0 +1,52 @@
+T1 安装成功（npx exit 0 + SKILL.md 落地）
+  ok   报 DONE
+  ok   退出码 0
+  ok   SKILL.md 已落地
+T2 npx 非零退出不得报成功（即使产物齐全）
+  ok   报 FAILED
+  ok   不得报 DONE
+  ok   退出码 1
+T3 已存在空目录不算已装，应补装
+  ok   空目录不判 OK
+  ok   触发安装
+  ok   装成报 DONE
+T4 目录有文件但缺 SKILL.md 不算已装
+  ok   缺 SKILL.md 不判 OK
+  ok   触发安装
+  ok   装成报 DONE
+T5 安装后仍是空目录必须 FAILED
+  ok   报 FAILED
+  ok   不得报 DONE
+  ok   退出码 1
+T6 安装后缺 SKILL.md 必须 FAILED
+  ok   报 FAILED
+  ok   不得报 DONE
+  ok   退出码 1
+T7 多来源同秒安装日志互不覆盖
+  ok   源1 DONE
+  ok   源2 DONE
+  ok   两条 RUN 各带日志
+  ok   日志路径互异
+  ok   日志1非空
+  ok   日志2非空
+  ok   日志1保留本源输出
+  ok   日志2保留本源输出
+T8 已装幂等跳过，且不因缺 npx 报 FATAL
+  ok   已装报 OK
+  ok   不触发安装
+  ok   缺 npx 不 FATAL
+  ok   退出码 0
+T9 无源映射报 MISS 且退出 1
+  ok   报 MISS
+  ok   退出码 1
+T10 内部市场 skill 只提示不计失败
+  ok   报 MARKET
+  ok   退出码 0
+T11 用法错误退出 90
+  ok   无参数退出 90
+  ok   --all 混用退出 90
+T12 HOME 未设报 FATAL 退出 90
+  ok   报 FATAL
+  ok   退出码 90
+
+通过 38 / 失败 0
