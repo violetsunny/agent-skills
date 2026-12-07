@@ -17,14 +17,23 @@ measure_iframe_height.sh 复测定高；「仅对会饱和的 artifact 成立：
 reader-area 不饱和类，禁改 height」警示随建议值输出。
 
 用法: python3 audit_iframe_overflow.py [页面.html ...] [--glob '*.html']
-      [--wrapper-width 1240] [--wrapper-height 2000]
+       [--wrapper-width 1240] [--wrapper-height 2000] [--require-pages]
 缺省审计 cwd 下 glob（排除 archify-*.html 自身）。wrapper 尺寸默认 1240x2000 为 handbook 实测参考，
 按真实壳内宽调整。环境变量 CHROME_PATH 覆盖系统 Chrome。断网参数全套内置（offline-env.md 铁律）。
+--require-pages（交付必检）：指定页不存在或 glob 零匹配记 ERROR 并 exit 1，不得空扫描判过；
+未声明时仍记 SKIP 且 exit 0（须人工判 N/A 依据）。
+必检模式下「页存在但无 iframe」记 WARN（不改 exit code，母页可能本就无产物），
+汇总输出「待人工裁决 WARN: N」，须逐条裁决后才可关闭。
+结果提取取**最后一个** `<div id="p">…</div>`（最终 DOM 状态）并实体解码——**不用宽松的
+`RESULT::([^<]+)`**：wrapper 自身脚本源码含 'RESULT::' 字面量，宽松正则会误匹配脚本碎片。
+NO_ACCESS/PENDING 显式归因（不输出脚本碎片）；畸形 FRAME 行降级 ERROR 不崩溃
+（同款坑见 references/rebuild-mode.md）。
 溢出/错误 → exit 1。仅 stdlib + Chrome。
 """
 
 import argparse
 import glob
+import html as H
 import os
 import re
 import subprocess
@@ -96,18 +105,59 @@ def audit(page, width, height):
             f"file://{wp}",
         ]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
-    m = re.search(r"RESULT::([^<]+)", r.stdout)
-    if not m:
-        return [("ERROR", r.stdout[-200:] or r.stderr[-200:])]
-    if m.group(1).strip() == "NO_IFRAME":
+    return parse_dump(r.stdout, r.stderr)
+
+
+def parse_dump(stdout, stderr=""):
+    """从 --dump-dom 输出提取审计结果（可脱离 Chrome 单测）。
+
+    取**最后一个** `<div id="p">…</div>`（最终 DOM 状态）并实体解码：wrapper 自身脚本
+    源码含 'RESULT::' 字面量，宽松正则会误匹配脚本碎片。NO_ACCESS/PENDING 显式归因
+    （不输出脚本碎片）；畸形 FRAME 行（缺键/非数值/无 = 分隔）降级 ERROR，不崩溃。
+    """
+    ms = re.findall(r'<div id="p">(.*?)</div>', stdout, re.S)
+    if not ms:
+        return [("ERROR", stdout[-200:] or stderr[-200:])]
+    payload = H.unescape(ms[-1]).strip()
+    if payload == "NO_ACCESS":
+        return [
+            (
+                "ERROR",
+                "NO_ACCESS：外层 iframe contentDocument 不可读（跨源/加载失败），非审计结果",
+            )
+        ]
+    if payload == "PENDING":
+        return [
+            (
+                "ERROR",
+                "PENDING：wrapper 脚本超时内未完成（load 未触发/go 未跑），非审计结果",
+            )
+        ]
+    if not payload.startswith("RESULT::"):
+        return [("ERROR", f"结果容器内容非 RESULT:: 前缀: {payload[:80]!r}")]
+    payload = payload[len("RESULT::") :].strip()
+    if payload == "NO_IFRAME":
         return []
     rows = []
-    for chunk in m.group(1).split(" || "):
+    for chunk in payload.split(" || "):
         if not chunk.startswith("FRAME"):
             rows.append(("ERROR", chunk))
             continue
-        kv = dict(p.split("=", 1) for p in chunk.split()[1:])
-        rows.append((kv["src"], kv))
+        try:
+            kv = dict(p.split("=", 1) for p in chunk.split()[1:])
+            src = kv["src"]
+            for k in (
+                "innerW",
+                "innerH",
+                "artScrollH",
+                "artScrollW",
+                "overflowY",
+                "overflowX",
+            ):
+                int(kv[k])
+            rows.append((src, kv))
+        except (ValueError, KeyError):
+            rows.append(("ERROR", chunk))
     return rows
 
 
@@ -119,6 +169,11 @@ def main():
     ap.add_argument("--glob", default="*.html")
     ap.add_argument("--wrapper-width", type=int, default=1240)
     ap.add_argument("--wrapper-height", type=int, default=2000)
+    ap.add_argument(
+        "--require-pages",
+        action="store_true",
+        help="必检模式：指定页不存在或 --glob 零匹配按错误处理（exit 1），不得空扫描判过",
+    )
     args = ap.parse_args()
     pages = args.pages
     if not pages:
@@ -127,14 +182,32 @@ def main():
             for p in sorted(glob.glob(args.glob))
             if not os.path.basename(p).startswith("archify-")
         ]
-    bad = 0
+    bad = warn = 0
+    if not pages:
+        msg = f"扫描到 0 个页面（--glob={args.glob!r}）"
+        if args.require_pages:
+            print(f"[ERROR] {msg}：必检审计不得为空")
+            bad += 1
+        else:
+            print(f"[SKIP] {msg}")
     for page in pages:
         if not os.path.isfile(page):
-            print(f"[SKIP] {page} 不存在")
+            if args.require_pages:
+                print(f"[ERROR] {page} 不存在（--require-pages 必检未满足）")
+                bad += 1
+            else:
+                print(f"[SKIP] {page} 不存在")
             continue
         rows = audit(page, args.wrapper_width, args.wrapper_height)
         if not rows:
-            print(f"{page}: 无 iframe")
+            if args.require_pages:
+                warn += 1
+                print(
+                    f"{page}: [WARN] 无 iframe（必检审计扫到空页，"
+                    "须人工裁决该页是否本应含 iframe 产物）"
+                )
+            else:
+                print(f"{page}: 无 iframe")
             continue
         for src, kv in rows:
             if src == "ERROR":
@@ -158,7 +231,7 @@ def main():
                     else ""
                 )
             )
-    print(f"\n合计溢出/错误 iframe 数: {bad}")
+    print(f"\n合计溢出/错误数: {bad} | 待人工裁决 WARN: {warn}")
     return 1 if bad else 0
 
 

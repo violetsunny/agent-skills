@@ -40,7 +40,9 @@ out = os.environ["OUT"]
 keep = not out.startswith("/tmp/measure_iframe_")
 
 OFFLINE = [
-    # 代理黑洞：一切请求只到本机死端口，零出站、零 DNS 尝试。
+    # 代理黑洞：常规 HTTP/HTTPS 请求导向本机死端口，降低渲染期外联与 DLP 误报风险。
+    # 非安全隔离边界（WebRTC/非代理感知流量可能绕过，死端口被占用会真实转发）；
+    # 要证明零外联须受控环境流量观测，未观测记「待人工验证」（references/offline-env.md）。
     # 禁 --host-resolver-rules：解析/连接尝试本身仍被零信任 DLP 捕获（2026-11-27 用户纠正）。
     "--proxy-server=127.0.0.1:1",
     "--proxy-bypass-list=<-loopback>",

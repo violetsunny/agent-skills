@@ -77,15 +77,17 @@ headless 对 iframe 的合成行为随 Chrome 版本变化（实测结论反转�
 
 截图存 `<交付目录>/_review/`。偶发空白渲染（仅滚动条边缘带）重试；bottom 触画布边加大 `--window-size` 重拍。分段切片相邻 band 重叠裁切保证整页覆盖；**band 没拍到组件主体只能报「覆盖缺口」补裁，不能猜 PASS/FAIL**。滚动条判定用右缘灰条像素扫描（客观判据，测高脚本已内置高窗口第三上下文验证），不靠目视。重建/拆分模式另过 rebuild-mode.md §6 量化验收（锚点/外链家族并集/assets/sha/geometry/bottom/HEAD 内容包含审计）。几何扫描 exit 0 不等于视觉通过，须与截图联合判定。委派目视复核 subagent 时：清单化（A–H 项）+ 报告落盘 + 回复 ≤15 行 + 修复后闭环补记。
 
-量化验收脚本入口（均在 `scripts/`，输出默认落扫描根目录，`--out` 可指到 `_review/`）。脚本 exit 0 只证明其实际扫描范围，总 PASS 须按 `references/task-flow.md` 四态协议汇总（必检 SKIP/unknown 不得判过，graybar=unknown 须补证）：
+量化验收脚本入口（均在 `scripts/`，输出默认落扫描根目录，交付时须 `--out` 归档到 `<交付根>/_review/`，路径真源见 `env-config.md`）。脚本 exit 0 只证明其实际扫描范围，总 PASS 须按 `references/task-flow.md` 四态协议汇总（必检 SKIP/unknown 不得判过，graybar=unknown 须补证）：
 
 ```bash
-python3 <skill-dir>/scripts/wrap_up_scan.py <root> [--require-baseline] [--require-index] [--new-page NAME]...  # 全站一致性：锚点/家族并集/assets/sha receipt/geometry/index，problems 非空 exit 1；重建必带 --require-baseline，家族/站点必带 --require-index（必检 SKIP 升级为 problem）；新建页（含拆分子页）须逐个 --new-page 声明，否则基线缺失也升级为 problem
+python3 <skill-dir>/scripts/wrap_up_scan.py <root> [--require-baseline] [--require-index] [--new-page NAME]...  # 全站一致性：锚点/家族并集/assets/渲染期自动外联/sha receipt/geometry/index，problems 非空 exit 1；重建必带 --require-baseline，家族/站点必带 --require-index（必检 SKIP 升级为 problem）；基线源无效（--baseline-dir 不存在/--git-ref 不可解析）与必检下零页面同样判 problem，--new-page 不豁免基线源；新建页（含拆分子页）须逐个 --new-page 声明，否则基线缺失也升级为 problem；自动外联扫描覆盖页面+archify artifact+index（HTMLParser 扫 script/img/link/iframe/base 与 SVG image/use/feImage 的 src/href/data/poster/srcset/imagesrcset/xlink:href、srcdoc 递归（深度上限 4，超限记 problem）、meta refresh、style 块与 style 属性内 CSS url()/@import 的远程值（按 URL 去重）），<a href> 文本链接、link 纯元数据 rel（混合 rel 仍计、alternate stylesheet 豁免）与注释/pre-code 示例/template 子树不计；完整清单与 JS 动态请求边界见 offline-env.md
 python3 <skill-dir>/scripts/check_svg_geometry.py <root> --include-artifacts   # SVG 遮盖/箭头埋入
-python3 <skill-dir>/scripts/fidelity_check.py <old> <new> --href-multiset      # verbatim 文本 + 链接多重集
-python3 <skill-dir>/scripts/audit_iframe_overflow.py [页面...]  # 既有页 iframe 溢出批量审计（建议值须按测高 .sh 复测定高）
+python3 <skill-dir>/scripts/fidelity_check.py <old> <new> --href-multiset      # 整页 verbatim 文本 + 链接多重集（旧页纯文本为空判 DIFF）
+python3 <skill-dir>/scripts/fidelity_check.py <old> <母页> --family 子页... [--href-multiset]  # 拆分家族块级保真：HTMLParser 取 h2/href，按标题逐节多重集消费比对旧整页与家族并集（禁拿 stub 化母页整页对旧版）；节块延伸到下一 h2（不在壳层起点截断），template 不渲染（h2/a/id 全不计）、svg 渲染（a/id 照收但不计章节 h2）；零节判 FAIL、份数不守恒判 MISSING、重复节标题/重复节 id/未闭合 h2 恒列 INFO；exit 0 后每条 INFO 仍须逐条裁决
+python3 <skill-dir>/scripts/audit_iframe_overflow.py [页面...] [--require-pages]  # 既有页 iframe 溢出批量审计（建议值须按测高 .sh 复测定高）；交付必检带 --require-pages，缺页/glob 零匹配判 ERROR exit 1；页存在但无 iframe 判 WARN（不改 exit code，须逐条人工裁决）
 python3 <skill-dir>/scripts/measure_shell_bottoms.py <root> [--offline --baseline <json>]  # 整页 bottom / 离线比对
-python3 <skill-dir>/scripts/family_review_checks.py <root> --pages 母页 子页... --expect expect.json [--no-inbound]  # 拆分家族独立复核；必检 SKIP（缺 expect/expect 不完整：每页 ids+每子页 content_sections/缺导航/缺入链且未声明 --no-inbound）exit 1
+python3 <skill-dir>/scripts/family_review_checks.py <root> --pages 母页 子页... --expect expect.json [--no-inbound]  # 拆分家族独立复核；必检 SKIP（缺 expect/expect 读取解析失败/每页 ids/每子页 content_sections/每页 fig+artifact+doclist_count/章节覆盖遗漏/字段类型非法/na 非字典/缺 body 边界/缺导航/缺入链且未声明 --no-inbound）exit 1；不适用项须在该页 na 字典写非空理由，缺期望值又缺理由不得静默判 N/A；节/锚点/id/href/iframe 复用 fidelity_check 同一解析器（注释内整节与 data-id 不冒充存在，svg 渲染 a/id 照收但不计章节 h2，章节覆盖认全部 h2 id 不限 sNN）；节内容启发式与全页 table/pre 分布再剥 template/svg 不渲染子树（防 template 内 table/长文本冒充真实节内容判 PASS）；secret 命中只输出数量与行号，log() 出口统一脱敏，stdout 与 --out 禁出现令牌原文
+python3 <skill-dir>/scripts/selfcheck.py   # 上述脚本口径回归自检（正反例断言退出码与报告内容，用例数见脚本输出）；改脚本后必跑
 ```
 
 ### 6. 交付说明
@@ -96,7 +98,7 @@ python3 <skill-dir>/scripts/family_review_checks.py <root> --pages 母页 子页
 
 见 `env-config.md`（五类路径唯一真源）。用户指定交付目录时以用户为准，内部子目录结构不变。
 
-人工确认后的清理纪律：只删**未跟踪**的可再生验证/review 截图，保留 py 脚本/html 探针副本/woff2 缓存；**已跟踪文件一律保留，禁 `git rm`、禁任何删除**（仓库规则：`~/.agents/` 与 `agent-skills/` 只允许增改；用户裁决 2026-12-04 取代 2026-11-24 旧偏好）；用户另有裁决时以用户为准。删前 `git ls-files` 核查跟踪状态，命中跟踪即跳过并显式报「保留（已跟踪）」；`archify-source/` 的 candidate 与 receipts 是图源真源，**禁整目录删除**；内容素材（assets/images）与验证截图严格区分。批量重建后提交须精确暂存本次产物路径，防暂存区预存无关文件混入；**提交前 secret 扫描**（staged diff grep key 前缀；检测脚本自身禁用完整 key 作模式，防密钥扩散进新文件）。
+清理纪律（**验收通过 + 人工确认后**才启动，未通过/未确认禁清理）：先列待清理清单（绝对路径 / 用途 / `git ls-files` 跟踪状态）交用户确认，再动手。**当前保守执行限制**（本 skill 自定的收紧口径，非用户裁决原意）：范围只含**未跟踪**的可再生验证/review 截图与临时对照副本，保留 py 脚本/html 探针副本/woff2 缓存；**已跟踪文件一律保留，禁 `git rm`**（仓库规则：`~/.agents/` 与 `agent-skills/` 只允许增改）。用户裁决 2026-12-04「验收通过后可删除旧文件」是删除许可的上位依据，本 skill 在其上额外收紧到未跟踪可再生副本，**不据此删** receipt/candidate/已跟踪文件；命中跟踪即跳过并显式报「保留（已跟踪）」；`archify-source/` 的 candidate 与 receipts 是图源真源，**禁整目录删除**；内容素材（assets/images）与验证截图严格区分。副本同步用增改覆盖（`rsync -a --exclude=...`），**禁默认 `--delete`**；确需删除须先列清单取得用户授权。用户另有裁决时以用户为准（可放宽上述保守限制）。批量重建后提交须精确暂存本次产物路径，防暂存区预存无关文件混入；**提交前 secret 扫描**（staged diff grep key 前缀；检测脚本自身禁用完整 key 作模式，防密钥扩散进新文件；命中只报数量与行号，禁把令牌原文写进报告）。
 
 ## 禁止
 

@@ -28,7 +28,7 @@
 ## 门失败处置
 
 - finalize 失败按报错的 `supportedFixes` 修，不瞎试。
-- 换图类型对同一输出路径重跑 finalize，或升级后重 finalize 同图，报 browser-check `evidence-path-conflict`（will not replace the existing unowned evidence path）→ 旧 receipts 移入 `_superseded-<type>/`（或直接删旧 browser-check.json）再重跑。
+- 换图类型对同一输出路径重跑 finalize，或升级后重 finalize 同图，报 browser-check `evidence-path-conflict`（will not replace the existing unowned evidence path）→ 旧 receipts **移入** `_superseded-<type>/` 保留后再重跑（禁直接删旧 browser-check.json：receipt 是验收真源，仓库与 `~/.agents/` 只允许增改）。
 - `finalize <type>` 的 type 是必填第一位置参数，漏掉报 cli/usage。
 - 批量生产用 `--quality showcase --json`。
 - 非零退出不是成功；四门（validate/deliver/check/browser-check）全过才算出图完成。
@@ -65,6 +65,6 @@
 - **新增布局门禁**：`validate <type> <input.json> --json --with-layout`（另有 `--layout-json`），非破坏性，升级后先跑全量候选回归再决定是否重 finalize。本次 14/14 已交付候选全 PASS（layout.ok=true）。
 - **新报错 `lifecycle/too-wide`**：viewBoxWidth 超过按字号算的可读预算（实测 1400px > budgetPx 1395 @9px 文本，6 主路径态 + 4 下排态）。3.3.2 无此门。`supportedFixes`：缩短态标签/子标签、把次要阶段移出 mainPath 或合并相邻阶段、拆成两张图。本次唯一 FAIL 是废弃草稿 lifecycle-tcp-conn（meta.output 指向的 tcp-connection-lifecycle.html 从未生成），不影响交付。
 - 3.3.4 把 Explainer 默认改为轻量询问模式（主动出页需 opt-in，on-demand 可 opt-out），不再默认主动生成解释页。
-- 从上游替换时保留 `_mideameta.json`（市场安装溯源，非上游内容）：`rsync -a --delete --exclude='_mideameta.json' repo/archify/ ~/.agents/skills/archify/`。该 meta 仍指向市场 3.3.2 包，与实际的 3.3.4 代码不一致，属已知状态。
+- 从上游替换时保留 `_mideameta.json`（市场安装溯源，非上游内容）：`rsync -a --exclude='_mideameta.json' repo/archify/ ~/.agents/skills/archify/`（增改覆盖）。**禁默认加 `--delete`**——它会删目标侧文件，与「`~/.agents/` 与仓库只允许增改」冲突；上游已移除而本地残留的文件须先列路径清单交用户裁决，授权后才清理。该 meta 仍指向市场 3.3.2 包，与实际的 3.3.4 代码不一致，属已知状态。
 - 升级后 `node bin/archify.mjs doctor` 全 ok；installed==latest，重 finalize 不产生更新提示。
 - 离线验证改代理黑洞（见 offline-env.md）：`--host-resolver-rules` 的解析尝试仍被 DLP 捕获，已废弃。
