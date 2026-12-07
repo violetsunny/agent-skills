@@ -17,7 +17,7 @@
 - 旧版全部节**逐字移植**：禁虚构、禁删减、禁改写正文。
 - h2 **保留旧版原 id**——跨页深链（`chXX.html#sNN` 类）依赖这些 id。移植前 grep 全站入链盘点，移植后断链必须为 0（曾发生 16 页丢锚点、全站 42 处入链断链）。
 - 代码块素 `<pre><code>`，去 data-lang 类装饰；代码内容（含 `// ...` 占位与 HTML 实体）原样保留。
-- 内容外链 verbatim 保留，数量与旧版一致；URL-encoded 链接（`%3F`/`%20` 等）存在性检查先 `urllib.parse.unquote`（外链/锚点断链/index 断链三条路径同口径）；跨页锚点目标页先剥 query（`a.html?x=1#s01` 须参与断链判定）。
+- 内容外链 verbatim 保留，数量与旧版一致；URL-encoded 链接（`%3F`/`%20` 等）存在性检查先 `urllib.parse.unquote`（外链/锚点断链/index 断链三条路径同口径）；跨页锚点与 archify iframe 目标页判定走 `link_path`（剥 fragment → `unquote` → 剥 query）+ 大小写不敏感 `.html` 后缀：`a.html?x=1#s01`、`a.html%3Fx=1#s01`、`a.HTML#s01`、`archify-x.html?v=1`/`#f` 均须参与断链/目标存在性判定（存在性按归一后真实路径查，实存目标不误报缺失）。
 - 保真校验口径：剥标签比对文本时两侧统一用空串（不能用空格，否则大量假阳性）；void 标签（meta/link/br/img 等）不计入配对；跳过块按标签栈跟踪深度（嵌套同名标签不提前结束跳过）；href 属性另行多重集比对（文本 diff 不覆盖链接，单双引号与字符实体均覆盖）。预期差异白名单：subtitle 追加句、figcap 后缀、footer。脚本：`scripts/fidelity_check.py <old> <new> --href-multiset`（白名单=--skip-classes）。**旧页纯文本为空判 DIFF**（基线无效不得判 IDENTICAL）。
 - 节切分口径（`--family` 与整页共用同一 HTMLParser）：节块**延伸到下一个 h2**（末节到文件尾），**不在壳层起点截断**——壳层边界后到下一 h2 的正文仍属该节，截断会让两侧同结构时的删除静默判过。`template` 子树**不渲染**（h2/a/id 全不计）；`svg` 子树**渲染**（a[href]/id 照收，但不计章节 h2，h2 标题不吸收 svg/script/style 文本）；未闭合 h2 强制闭合收录并列 INFO；重复节 id 列 INFO（首个 wins，与浏览器 `#frag` 语义一致）；无 id 的重复标题同样列 INFO。**固有限制**：子页节前正文不参与比对；svg 可见文本（`<text>` 等）不参与纯文本比对（靠 check_svg_geometry.py 与截图兜底）；未闭合的 skip-class/`svg`/`template` 块会吞掉后续正文与 h2（畸形 HTML，靠标签平衡与 `snn_ids==chips` 兜底）。`strip_hidden()` 给按原始标签计数的检查（family 节内容启发式）提供剥隐藏子树后的渲染 HTML，与 a[href]/id 照收的 `scan_src` 口径不同。
 - 网页剪藏源噪声清洗配方：BOM/零宽字符剔除；语言标签残留在闭合围栏前一行（`lines[-2]`，不是 `lines[-1]`）；云效 `##### ✅标题 + 品牌词` 卡片预览剔除；UI 噪声图（如 no-search-result.png）剔除；CDN 图（cdn.nlark.com）→ `[IMG]` 占位后重表达。脚本：`scripts/clean_export_md.py`（卡片剔除须 --card-brand 指定品牌词）。
@@ -51,7 +51,7 @@
 |---|---|
 | assets 引用 | = 0 |
 | 节锚点 | 数量与 id 序列 = 旧版 h2；全站入链断链 = 0 |
-| 内容外链 | **家族并集内丢失 = 0**（拆分场景逐页相等会误报，见 split-mode.md §6）；unquote 后目标全存在（外链/锚点/index 三路径同口径）；跨页锚点剥 query 后判断链；文件名改名（✅ 前缀等）比对前归一化 |
+| 内容外链 | **家族并集内丢失 = 0**（拆分场景逐页相等会误报，见 split-mode.md §6）；unquote 后目标全存在（外链/锚点/index 三路径同口径）；跨页锚点/iframe 目标经 `link_path` 归一（含编码 query）+ 大小写不敏感后缀后判断链；文件名改名（✅ 前缀等）比对前归一化 |
 | HEAD 内容包含审计 | 块级比对旧版，intentional miss 白名单（subtitle/figcap/外链改名/节间引用改深链）外丢失 = 0 |
 | artifact sha | 与 receipts 一致 |
 | geometry | 0 findings（扫描器 exit 0 不等于视觉通过，仍须截图联合判定） |

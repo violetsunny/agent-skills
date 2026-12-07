@@ -24,10 +24,13 @@
     **已知边界**：JS 运行时动态请求（fetch/new Image().src/动态 import）静态扫不到，
     须受控环境流量观测兜底。
   - h2 锚点序列、锚点断链、index 收录与 archify iframe 提取均复用 fidelity_check 解析器
-    （scan_src/anchor_links/html_targets/iframe_srcs，sibling import）：属性顺序、单/双/无引号、
+    （scan_src/anchor_links/html_targets/iframe_srcs/link_path，sibling import）：属性顺序、单/双/无引号、
     字符实体均覆盖，注释与 template 内 h2/id/href/iframe 不计——避免旧正则只认 `<h2 id="sNN"`
     首属性双引号导致两侧同为空而 ids_match 静默判真，也避免注释内 href 假断链、
-    单引号 href/iframe 漏检。跨页锚点目标页先剥 query（`a.html?x=1#s01` 须参与断链判定）。
+    单引号 href/iframe 漏检。目标页 .html 判定走 link_path + 大小写不敏感后缀：
+    `a.html?x=1#s01`、`a.html%3Fx=1#s01`、`a.HTML#s01` 均须参与断链判定；
+    archify iframe 同样先归一再判后缀，`archify-x.html?v=1`/`#f`/`.HTML` 不得逃过目标存在性检查
+    （存在性按归一后的真实路径查，实存目标不误报缺失）。
   - 必检项声明：--require-baseline（重建模式必带）把「基线源无效/不可用」与「单页基线缺失且未声明
     --new-page」两类 SKIP 升级为 problem（防 --git-prefix/--git-ref/--baseline-dir 写错导致全页静默 SKIP）；
     --new-page 只豁免该页的旧版比较，不豁免基线源有效性；
@@ -66,6 +69,7 @@ from fidelity_check import (
     anchor_links,
     html_targets,
     iframe_srcs,
+    link_path,
     scan_src,
     snn_ids,
 )
@@ -357,9 +361,9 @@ def main():
         old_h2 = snn_ids(old) if old is not None else []
         new_ids = snn_ids(html)
         iframes = [
-            s
-            for s in iframe_srcs(html)
-            if s.startswith("archify-") and s.endswith(".html")
+            t
+            for t in (link_path(s) for s in iframe_srcs(html))
+            if t.startswith("archify-") and t.lower().endswith(".html")
         ]
         assets = len(re.findall(r'(?:href|src)="(?:\.\./)?assets/', html))
         remote_fonts = len(re.findall(r"fonts\.googleapis|fonts\.gstatic", html))

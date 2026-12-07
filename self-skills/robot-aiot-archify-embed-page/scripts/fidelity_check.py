@@ -29,7 +29,8 @@
     未被消费的候选：标题是新增的列 INFO 新增节；同标题多余全文块列 INFO 未匹配候选节
     （仅**母页**含 marker 的 stub 属预期剩余不列，子页含 marker 的多余块仍列）。
     家族模式 href 比对：家族内锚点按**目标页**节标题归一（子页 id 重编号后 旧 #s05 == 新 子页.html#s01）。
-    目标页按 resolve() 后的绝对路径查表（旧页与家族页同名时不串表），tgt 先剥查询串、fragment 先 unquote，
+    目标页按 resolve() 后的绝对路径查表（旧页与家族页同名时不串表），tgt 走 link_path
+    （剥 fragment → unquote → 剥 query，编码 query 同口径）、fragment 先 unquote，
     页内锚点（tgt 为空）恒用所在页自己的标题表。家族外链接两侧原样比对。
     只判「旧链接丢失」为差异；新增链接（家族导航/深链）列为 INFO 供人工裁决，不判 FAIL。
     节标题被改写会判 MISSING，须人工裁决或保留原标题。
@@ -349,27 +350,43 @@ def all_section_ids(src):
     return [sid for _a, _b, sid, _p in scan_src(src)[1].h2 if sid]
 
 
+def link_path(h):
+    """href/src → 目标页文件路径：剥 fragment 后 unquote，再剥 query（覆盖 `%3F` 编码 query）。
+
+    先 unquote 再剥 query 是口径关键：`a.html%3Fx=1` 解码后才暴露 query 分隔符，
+    反过来先剥 query 会让编码 query 整条逃过 .html 判定。
+    返回路径**保留原始大小写**：查存在性须按真实文件名，大小写不敏感只用于后缀判定。
+    """
+    return unquote(h.split("#", 1)[0]).split("?", 1)[0]
+
+
 def anchor_links(src):
     """跨页锚点 [(目标页, fragment)]；解析器口径，单/双/无引号与实体均覆盖，注释内不计。
 
-    目标页先剥 query 再判 .html（与 html_targets/hrefs_family 同口径）：
-    `a.html?x=1#s01` 是真实跨页深链，不剥 query 会整条漏检断链。
+    目标页判定走 link_path + 大小写不敏感后缀（与 html_targets/hrefs_family 同口径）：
+    `a.html?x=1#s01`、`a.html%3Fx=1#s01`、`a.HTML#s01` 都是真实跨页深链，
+    漏判会让断链整条静默跳过（anchors_total 都不计）。
+    返回值保留原始 tgt（剥 fragment 与字面 query），调用方 unquote 一次，不双重解码。
     """
     out = []
     for h in scan_src(src)[1].hrefs:
         tgt, sep, frag = h.partition("#")
         tgt = tgt.split("?", 1)[0]
-        if sep and frag and tgt.endswith(".html"):
+        if sep and frag and link_path(tgt).lower().endswith(".html"):
             out.append((tgt, frag))
     return out
 
 
 def html_targets(src):
-    """a[href] 中指向 .html 的目标页（剥 fragment 与 query）；解析器口径，注释内不计。"""
+    """a[href] 中指向 .html 的目标页（剥 fragment 与 query）；解析器口径，注释内不计。
+
+    后缀判定同 anchor_links（link_path + lower）：编码 query 与大写后缀均须收录，
+    否则 index 收录/断链检查整条漏检。返回值同样保留原始大小写与编码。
+    """
     out = []
     for h in scan_src(src)[1].hrefs:
         t = h.split("#", 1)[0].split("?", 1)[0]
-        if t.endswith(".html"):
+        if link_path(h).lower().endswith(".html"):
             out.append(t)
     return out
 
@@ -472,7 +489,7 @@ def hrefs_family(paths, norm_paths, titles):
                 tgt, frag = h.split("#", 1)
                 frag = unquote(frag)
                 if tgt:
-                    tp = str((Path(p).parent / unquote(tgt.split("?", 1)[0])).resolve())
+                    tp = str((Path(p).parent / link_path(tgt)).resolve())
                 else:
                     tp = here
                 if not tgt or tp in norm_paths:

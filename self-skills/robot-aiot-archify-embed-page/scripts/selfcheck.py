@@ -26,7 +26,9 @@
     h2 属性顺序变体下锚点序列不一致不得静默判真；锚点断链判定单引号 id 不误报、注释 id 不冒充；
     带 query 的跨页锚点参与断链、URL 编码锚点与 index 链接实存文件不误报、
     单/无引号 archify iframe 目标缺失仍记 problem；非 iframe 的 archify src 不计入 iframe 目标检查
-    （设计内收窄）；编码斜杠 `%2F` 与加号 `+` 锚点按 unquote 语义判定（`%20` 实存不误报）。
+    （设计内收窄）；编码斜杠 `%2F` 与加号 `+` 锚点按 unquote 语义判定（`%20` 实存不误报）；
+    编码 query（`%3F`）与大写后缀的锚点/archify iframe 目标仍参与断链与存在性判定，
+    带 query/frag 的实存 iframe 目标不误报缺失。
   fidelity_check.py：家族模式正文搬子页通过；删正文/改节标题/丢外链均 exit 1；整页模式回归不变；
     旧页与家族页同名（stem 碰撞）按各自路径查表；深链 URL 编码/带点查询串/上级目录变体正确归一；
     家族外链接原样比对；同页重复 h2 标题（含无 id）列 INFO（不依赖 --href-multiset）；
@@ -39,8 +41,8 @@
     壳层（nav/pagenav/footer、</main>）之后的正文删除判 DIFF（节块不在壳层起点截断），
     壳层自身文本仍跳过；正文搬进 template 不渲染判 DIFF；template 内 h2/id 全不计，
     svg 渲染（a/id 照收）但不计章节 h2；未闭合 h2 整节不丢且列 INFO；
-    strip_hidden 剥 template/svg 子树与注释且逐字保留渲染标签；anchor_links 与 html_targets
-    对 query 同口径；svg 内畸形嵌套 h2 的闭合不提前结束外层标题；class 挂 a 自身时 href 仍收；
+    strip_hidden 剥 template/svg 子树与注释且逐字保留渲染标签；anchor_links/html_targets/
+    hrefs_family 经 link_path 对 query（含 `%3F` 编码）与大小写后缀同口径；svg 内畸形嵌套 h2 的闭合不提前结束外层标题；class 挂 a 自身时 href 仍收；
     未闭合 svg/template 吞后续 h2 属已声明固有限制（锁定边界）；
     strip_hidden 保真边界锁定（无分号实体补分号 +1、闭合标签规范化小写/去空白、CDATA/PI 剥除、
     属性值逐字保留）；strip_hidden 不剥 skip-class/壳层（启发式粗粒度，逐字由 fidelity 兜底）。
@@ -2331,6 +2333,94 @@ def _(root):
         ["锚点断链: ch19.html -> a%20b.html#s01"],
         ["sub%2Fpage.html", "a+b.html"],
     )
+
+
+@case("fidelity: 编码 query 与大写后缀目标页仍参与断链判定")
+def _(root):
+    import fidelity_check as FC
+
+    for h, tgt in (
+        ("a.html%3Fx=1#s01", "a.html%3Fx=1"),
+        ("a.html%3fx=1#s01", "a.html%3fx=1"),
+        ("a.HTML#s01", "a.HTML"),
+        ("a.HTML?x=1#s01", "a.HTML"),
+        ("a.HTML%3Fx=1#s01", "a.HTML%3Fx=1"),
+        ("a.html?x=1#s01", "a.html"),
+    ):
+        src = f'<a href="{h}">q</a>'
+        assert FC.anchor_links(src) == [(tgt, "s01")], (h, FC.anchor_links(src))
+        assert FC.html_targets(src) == [tgt], (h, FC.html_targets(src))
+    for h in ("a.html.bak#s01", "a.htmlx#s01", "#s01", "a.html%23s01"):
+        src = f'<a href="{h}">q</a>'
+        assert FC.anchor_links(src) == [], (h, FC.anchor_links(src))
+        assert FC.html_targets(src) == [], (h, FC.html_targets(src))
+    assert FC.link_path("a.html%3Fx=1#s01") == "a.html"
+    assert FC.link_path("a.HTML?x=1#s") == "a.HTML"
+    assert FC.link_path("my%20page.html#s01") == "my page.html"
+
+
+@case("fidelity: hrefs_family 编码 query 先 unquote 再剥（三 helper 同口径）")
+def _(root):
+    import fidelity_check as FC
+
+    (root / "a.html").write_text(
+        '<h2 id="s01">节甲</h2><p>正文。</p>', encoding="utf-8"
+    )
+    titles = {str((root / "a.html").resolve()): {"s01": "节甲"}}
+    for h in ("a.html#s01", "a.html?x=1#s01", "a.html%3Fx=1#s01"):
+        (root / "old.html").write_text(f'<a href="{h}">x</a>', encoding="utf-8")
+        got = FC.hrefs_family([str(root / "old.html")], set(titles), titles)
+        assert dict(got) == {"#T:节甲": 1}, (h, dict(got))
+
+
+@case("scan: 编码 query/大写后缀锚点断链不得静默判过")
+def _(root):
+    for href in ("missing.html%3Fx=1#s01", "MISSING.HTML#s01"):
+        args = scan_site(root)
+        (root / "ch19.html").write_text(
+            page(
+                "Ch19",
+                f'<h2 id="s01">概览</h2><p>正文。</p><a href="{href}">q</a>',
+            ),
+            encoding="utf-8",
+        )
+        (root / "old" / "ch19.html").write_text(
+            (root / "ch19.html").read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        run("wrap_up_scan.py", args, 1, ["锚点断链: ch19.html -> " + href])
+
+
+@case("scan: archify iframe 带 query/frag/大写后缀仍查目标存在性")
+def _(root):
+    for src, want in (
+        ("archify-missing.html?v=1", "archify-missing.html"),
+        ("archify-missing.html#f", "archify-missing.html"),
+        ("archify-missing.html%3Fv=1", "archify-missing.html"),
+        ("archify-missing.HTML", "archify-missing.HTML"),
+    ):
+        for q in ('"', "'", ""):
+            run(
+                "wrap_up_scan.py",
+                scan_site(root, page_extra=f"<iframe src={q}{src}{q}></iframe>"),
+                1,
+                ["iframe 目标缺失 " + want],
+            )
+
+
+@case("scan: archify iframe 带 query/frag 实存目标不误报缺失")
+def _(root):
+    for src in ("archify-demo.html?v=1", "archify-demo.html#f"):
+        run(
+            "wrap_up_scan.py",
+            scan_site(
+                root,
+                page_extra=f'<iframe src="{src}"></iframe>',
+                art_extra="<p>图产物</p>",
+            ),
+            0,
+            ["问题 0 项"],
+            absent=["iframe 目标缺失"],
+        )
 
 
 def main():
