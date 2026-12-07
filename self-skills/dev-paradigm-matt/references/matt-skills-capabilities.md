@@ -9,7 +9,7 @@ dev-paradigm-matt 路由目标的能力 catalog。路由选型拿不准某个目
 
 主流程：`grill-with-docs → to-spec → to-tickets → implement / implement-spec → retro`。三条旁路入口：`triage`（外来 issue）、`diagnosing-bugs`（修 bug）、`wayfinder`（超大迷雾工程）。
 
-主流程有分支，不是固定串行链：单会话能谈清的任务直接原上下文 `implement`，不走 to-spec/to-tickets；需运行验证的设计问题先经 `prototype`（双向 `handoff`）再回主线。`triage` 只处理外来原始 issue/PR，`to-tickets` 产出的 agent-ready 票据不再 triage。
+主流程有分支，不是固定串行链：单会话能谈清的任务直接原上下文 `implement`，不走 to-spec/to-tickets；只需 Spec 止于 `to-spec`，不自动接 `to-tickets`；需运行验证的设计问题先经 `prototype`（双向 `handoff`）再回主线。`triage` 只处理外来原始 issue/PR，`to-tickets` 产出的 agent-ready 票据不再 triage。
 
 分类计数：engineering 20（用户调用 11 + 模型调用 9）、productivity 7（用户调用 5 + 模型调用 2）、misc 4、in-progress 9（Beta）、deprecated 空归档。
 
@@ -83,9 +83,9 @@ dev-paradigm-matt 路由目标的能力 catalog。路由选型拿不准某个目
 ### wayfinder
 - 定位：为超出单会话容量的大工程绘"共享地图"（tracker 上的决策 ticket 图），产出决策而非交付物。
 - 触发：用户 slash `/wayfinder`；带松散想法=绘地图，带地图 URL/编号=推进地图。
-- 流程（绘图）：grilling 钉死 destination→广度优先铺 frontier（无迷雾则停下反问）→建 wayfinder:map 地图 issue（五节）→建子票接阻塞边→research 票并行派 subagent 解决（成果落一次性 research/<name> 分支并 push，不开 PR 不合并）→停，绘图会话不亲手解票。（推进）：每会话最多解一票（research 票除外），按 wayfinder:<type> 标签（research/prototype/grilling/task）处理，答案发 resolution comment、关票、地图追加指针；决策使其他票失效时更新或删除那些票，超出 destination 的票关闭并记 Out of scope。
+- 流程（绘图）：grilling 钉死 destination→广度优先铺 frontier（无迷雾则停下反问）→建 wayfinder:map 地图 issue（五节）→建子票接阻塞边→research 票并行派 subagent 解决（成果落一次性 research/<name> 分支，不开 PR 不合并；push 由用户人工执行）→停，绘图会话不亲手解票。（推进）：每会话最多解一票（research 票除外），按 wayfinder:<type> 标签（research/prototype/grilling/task）处理，答案发 resolution comment、关票、地图追加指针；决策使其他票失效时更新或删除那些票，超出 destination 的票关闭并记 Out of scope。
 - 机制：fog of war——问题能精确表述才建票；assignee 即 claim 支持多会话并发；地图是索引不是存储；全程用名字引用禁裸 id。
-- 产物：tracker 地图 issue+决策子票+resolution 评论、research 分支（已 push）；地图清空后交接 /to-spec。副作用含 push 与更新/删除失效票据，受限环境须先获授权。
+- 产物：tracker 地图 issue+决策子票+resolution 评论、research 分支（push 由用户人工执行）；地图清空后交接 /to-spec。副作用含更新/删除失效票据，受外发授权门约束；agent 禁 push。
 
 ### retro
 - 定位：会话复盘，改进的是 agent 环境（导航/检查/规范/steering/工具）不是代码。
@@ -102,7 +102,7 @@ dev-paradigm-matt 路由目标的能力 catalog。路由选型拿不准某个目
 - 定位：一次性原型回答一个具体设计问题。
 - 触发：模型自动（验证状态模型手感或探索 UI 外观）。
 - 流程：双分支门控——LOGIC（状态/逻辑对不对）→隔离成可移植纯模块（reducer/状态机）+单文件 HTML（自由按钮+分 tab 场景演练）；UI（该长什么样）→默认 3 个上限 5 个结构截然不同的变体，挂现有路由 `?variant=` 切换+底部浮动切换条；确无现有页面可嵌时才按项目路由约定新建 throwaway 临时路由（最后手段，路径/文件名含 prototype，选前须再自查确无可嵌页面）。
-- 机制：默认无持久化无测试无抽象；验证后决策折入真实代码，原型整体提交 main 之外的 throwaway 分支留一手资料；结论（verdict+所解决问题）写入 implementation issue 或 commit，issue 留指向该分支的 context pointer。
+- 机制：默认无持久化无测试无抽象；验证后决策折入真实代码，原型整体提交 main 之外的 throwaway 分支留一手资料（受提交授权门约束）；结论（verdict+所解决问题）写入 implementation issue 或 commit，issue 留指向该分支的 context pointer。
 - 产物：LOGIC 为双击即开单 HTML；UI 为同路由多变体+切换组件；main 只留验证后的决策。
 
 ### diagnosing-bugs
@@ -144,7 +144,7 @@ dev-paradigm-matt 路由目标的能力 catalog。路由选型拿不准某个目
 - 定位：双轴评审固定点到 HEAD 的 diff——Standards（仓库规范+Fowler 坏味道基线）与 Spec（是否忠实实现原始 issue/spec）。
 - 触发：模型自动（评审分支/PR/进行中改动、"review since X"）；依赖 issue tracker 配置。
 - 流程：用户未给固定点先问→git rev-parse 验证引用可解析且 diff 非空（坏引用/空 diff 主流程立即失败，不进并行子代理）→三点 diff `git diff <point>...HEAD`→spec 来源按序找（commit issue 引用→用户路径→docs/specs→问用户）→两个全新上下文 subagent 并行、各限 400 词、互相隔离→按两节原样聚合，每轴独立报发现数与最严重问题。
-- 机制：双轴并行隔离防互相污染；禁合并或跨轴重排；无 spec 时先问用户，确认没有则跳过 Spec 子代理并在报告注明 no spec available；仓库规范覆盖坏味道基线；基线永远是判断题非硬违规。
+- 机制：双轴并行隔离防互相污染；禁合并或跨轴重排；无 spec 时先问用户，确认没有则跳过 Spec 子代理并在报告注明 no spec available；仓库规范覆盖坏味道基线；基线永远是判断题非硬违规。编排器兜底：无独立 Spec 时由编排器以已确认需求补审 Spec 轴，最终报告不得缺该轴；纯工作树改动不调用本 skill，由编排器直接两轴审查。
 - 产物：双轴并列评审报告（对话内呈现）。
 
 ### pr

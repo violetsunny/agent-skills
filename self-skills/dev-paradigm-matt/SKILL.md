@@ -1,12 +1,12 @@
 ---
 name: dev-paradigm-matt
 description: >
-  面向日常工程开发的分层工作流路由 skill：根据任务所处阶段，把想法打磨、需求澄清、规格设计、任务规划、架构决策、实现、调试、审查、发版、交接和长期维护路由到合适的 skill 组合，而不是强迫所有任务走同一条固定流水线。适用于“这个需求该怎么推进”“从需求到代码怎么分阶段”“该先 grill 还是 to-spec”“Bug / 重构 / 新功能分别怎么走”“完整开发流程怎么编排”“开发范式”“dev-paradigm-matt”（曾用名“dev-paradigm”）等场景。也适用于接手陌生项目、需要先做 setup、领域建模、票据拆分、实现收尾或长期维护规划时的统一入口。也适用于需要极简实现约束、过度工程审查、全仓膨胀审计、捷径台账跟踪、垂直切片任务规划、质量线契约、高风险决策对抗评审、ADR 沉淀、废弃迁移或可观测性插桩的编排场景。Java/Spring Boot 项目自动叠加专项深审（JPA/并发/安全/性能/API 契约）与发版链（commit/changelog/依赖审计）；前端改动叠加 UI 工程、浏览器验证、UI 合规审查与 React/Next.js 性能专项。
+  面向日常工程开发的分层工作流路由 skill：根据任务所处阶段，把想法打磨、需求澄清、规格设计、任务规划、架构决策、实现、调试、审查、发版、交接和长期维护路由到合适的 skill 组合，而不是强迫所有任务走同一条固定流水线。适用于“这个需求该怎么推进”“从需求到代码怎么分阶段”“该先 grill 还是 to-spec”“Bug / 重构 / 新功能分别怎么走”“完整开发流程怎么编排”“开发范式”“dev-paradigm-matt”（曾用名“dev-paradigm”）等场景。也适用于接手陌生项目、需要先做 setup、领域建模、票据拆分、实现收尾或长期维护规划时的统一入口。也适用于需要极简实现约束、过度工程审查、全仓膨胀审计、捷径台账跟踪、垂直切片任务规划、质量线契约、高风险决策对抗评审、ADR 沉淀、废弃迁移或可观测性插桩的编排场景。Java/Spring Boot 项目命中后按 diff 涉及面追加专项深审（JPA/并发/安全/性能/API 契约）与发版链（commit/changelog/依赖审计），不全量跑；前端改动叠加 UI 工程、浏览器验证、UI 合规审查，React/Next.js 改动再叠性能专项。
 ---
 
 # Dev Paradigm
 
-这是一个开发分层路由 skill，不是七阶段强制流水线。
+这是一个开发分层路由 skill，不是强制流水线。
 
 目标只有两个：
 
@@ -15,18 +15,18 @@ description: >
 
 不要为了“走完整流程”而引入无意义步骤。任务小就走短路径，任务大才补齐规格、票据、架构和治理。
 
-提交与外发授权门适用于所有路径和被调用 skill：仅用户明确要求提交时才能 commit；未授权时跳过下游自动提交、保留工作树。审批执行计划不等于授权提交。`to-spec`/`to-tickets` 等会把产物发布到 setup 配置的 issue tracker：tracker 为远程平台（GitHub/Linear 等）时，发布前必须向用户确认目标 tracker 与外发范围，未确认不发布；用户禁止上传/外发时不发布，改本地文件（`.scratch/`）或仅在对话内输出产物。
+提交与外发授权门适用于所有路径和被调用 skill：仅用户明确要求提交时才能 commit；未授权时跳过下游自动提交、保留工作树。审批执行计划不等于授权提交。`to-spec`/`to-tickets` 等会把产物发布到 setup 配置的 issue tracker：tracker 为远程平台（GitHub/Linear 等）时，发布前必须向用户确认目标 tracker 与外发范围，未确认不发布；用户禁止上传/外发时不发布，改本地文件（`.scratch/`）或仅在对话内输出产物。setup 配置远程 tracker 时，创建远程标签、添加 git remote 等远程/配置写操作同样须逐项确认，选择 tracker 不等于授权远程写入。
 
 路由主干按层组织；技术栈专项（Java/Spring Boot、前端）不进默认路径，命中触发条件时按 `references/tech-stack-overlays.md` 叠加。
 
 ## 执行前依赖检查
 
-本 skill 按需把工作路由到其他 skill，依赖检查发生在**路由时**：路由到某个目标 skill 前，先确认它已安装在运行时 `~/.agents/skills/`（判定标准是 `<name>/SKILL.md` 存在，空目录或只有其他文件不算已装）：
+本 skill 按需把工作路由到其他 skill，依赖检查发生在**路由时**：路由到某个目标 skill 前，先确认它已安装在运行时 `~/.agents/skills/`（判定标准是 `<name>/SKILL.md` 存在且无安装失败标记 `~/.agents/.dep-init-failed/<name>`；空目录、只有其他文件或失败残留均不算已装）：
 
 ```bash
 # 路由前把 s 替换为实际目标 skill 名，例如 s='to-spec'
 s='<路由目标 skill>'
-[ -f "$HOME/.agents/skills/$s/SKILL.md" ] || printf '[DEP-MISSING] %s\n' "$s"
+{ [ -f "$HOME/.agents/skills/$s/SKILL.md" ] && [ ! -f "$HOME/.agents/.dep-init-failed/$s" ]; } || printf '[DEP-MISSING] %s\n' "$s"
 ```
 
 路由目标（按需依赖，matt-skills 系列为主干）：`setup-matt-pocock-skills`、`triage`、`grill-me`、`grill-with-docs`、`to-spec`、`to-tickets`、`domain-modeling`、`codebase-design`、`prototype`、`implement`、`tdd`、`diagnosing-bugs`、`code-review`、`java-code-review`、`zh-code-reviewer`、`improve-codebase-architecture`、`spring-boot-patterns`、`wayfinder`、`handoff`、`retro`、`research`。
@@ -38,7 +38,8 @@ s='<路由目标 skill>'
 路由目标（按需依赖，技术栈叠加，详见 `references/tech-stack-overlays.md`）：Java 系列 `jpa-patterns`、`logging-patterns`、`test-quality`、`design-patterns`、`clean-code`、`solid-principles`、`concurrency-review`、`api-contract-review`、`security-audit`、`performance-smell-detection`、`architecture-review`、`changelog-generator`、`maven-dependency-audit`、`java-migration`；前端系列 `frontend-ui-engineering`、`browser-testing-with-devtools`、`web-design-guidelines`、`vercel-react-best-practices`。
 
 - 目标存在 → 略过，正常路由
-- 出现 `[DEP-MISSING]` → 执行本 skill 自带依赖初始化脚本自动补装（npx skills 生态，需 node/npx 与 github 网络；幂等，已装跳过；安装到 `$HOME/.agents/skills/`）：
+- 只读调查/审查或用户禁止写入 → 不执行安装，缺失仅报告 `[DEP-MISSING]` 并降级用现有能力，不阻塞结论输出
+- 允许写入且出现 `[DEP-MISSING]` → 执行本 skill 自带依赖初始化脚本自动补装（npx skills 生态，需 node/npx 与 github 网络；幂等，已装跳过；安装到 `$HOME/.agents/skills/`）：
 
   ```bash
   ~/.agents/skills/dev-paradigm-matt/scripts/bootstrap-deps.sh <缺失skill名>...
@@ -47,7 +48,7 @@ s='<路由目标 skill>'
 
   - `[DEP-INIT-OK]`（已装跳过）/`[DEP-INIT-RUN]`（安装中）→ 无需动作，等终态标签
   - `[DEP-INIT-DONE]`（npx 退出码 0 且 `SKILL.md` 已落地）→ 复查 `SKILL.md` 存在再继续路由
-  - `[DEP-INIT-FAILED]`（npx 非零退出，或装后仍缺 `SKILL.md`）/`[DEP-INIT-MISS]`/`[DEP-INIT-FATAL]`（FATAL=npx 不可用或 HOME 未设）→ 提示用户手动安装（`cd ~ && env -u XDG_STATE_HOME npx -y skills@latest add <owner/repo> --skill <name> -g -y`，源映射见脚本 `source_of`；FATAL 先装 node），或经用户确认改走其他可用路径
+  - `[DEP-INIT-FAILED]`（npx 非零退出，或装后仍缺 `SKILL.md`；失败残留有标记，重试强制重装、不凭残留文件误判已装）/`[DEP-INIT-MISS]`/`[DEP-INIT-FATAL]`（FATAL=npx 不可用或 HOME 未设）→ 提示用户手动安装（`cd ~ && env -u XDG_STATE_HOME npx -y skills@latest add <owner/repo> --skill <name> -g -y`，源映射见脚本 `source_of`；FATAL 先装 node），或经用户确认改走其他可用路径
   - `[DEP-INIT-MARKET]`（`zh-code-reviewer`，美的内部市场 skill，非 github 源）→ 内部环境用 `skill_marketplace(action='install')`，其他环境忽略（可选增强，不阻塞主流程）；MARKET 项路由前同样复查 `SKILL.md` 存在，缺失改走其他评审 skill（如 `code-review`）
 
 ## 总图
@@ -176,7 +177,7 @@ s='<路由目标 skill>'
 
 按产出需求分流，不默认串满两步：
 
-1. 只需 Spec（仅命中第 1 项，或用户明确只要 Spec）：只跑 `to-spec`，禁止自动接 `to-tickets`
+1. 只需 Spec（仅命中第 1 项，或用户明确只要 Spec）：只跑 `to-spec`，禁止自动接 `to-tickets`；不需 tracker 跟踪或禁止外发时 Spec 只落本地文件（`.scratch/`）或对话输出，跳过 `to-spec` 的发布步骤
 2. 需要 tickets（命中第 2/3 项，或用户明确要 tickets/tracker 条目）：`to-spec` → `to-tickets`
 
 已有 Spec 不重复生成。
@@ -307,7 +308,7 @@ Java/Spring Boot 的 REST 实现细节走技术栈叠加表（`api-contract-revi
 
 实现涉及框架/库用法决策且需要权威出处时，叠加 `source-driven-development`（按官方文档实现并引用来源，防过时模式）。调查「某实现是否生效/是否冗余/是否重复」类问题时，主动寻找同职责参照实现对照（参照位置由项目规则或 memory 提供），不等用户提供判据。用户指定参考实现（兄弟仓库/内部既有服务）时，先读其关键路径再定方案，有意偏差显式说明原因；参考是输入不是复制对象。
 
-`implement` 是主入口。需要行为验证时，优先串联 `tdd` → 实现 → `code-review`。
+`implement` 是主入口。需要行为验证时，优先串联 `tdd` → 实现 → 两轴审查（范围规则见质量校验层）。
 
 如果当前已有 Spec 或 tickets，默认直接以它们作为 `implement` 的输入，而不是重新拆解。
 
@@ -383,7 +384,7 @@ Bug 修复类改动按 Prove-It 规则验收：必须存在一个“无修复则
 1. 改动已经形成可读的提交候选，不是明显半成品
 2. 能指出这次改动要验证的核心行为或风险点
 
-1. `code-review`
+1. `code-review`（仅适用已提交 diff；纯工作树改动不调用它，直接走下方两轴兜底）
 2. Java 项目可叠加 `java-code-review`，并按 `references/tech-stack-overlays.md` 的审查期叠加表追加专项深审
 3. 需要中文审查报告时叠加 `zh-code-reviewer`（评分 + 分级中文报告，与 `code-review` 互补不替代）
 4. 叠加 `ponytail-review`：过度工程审查，只找可删除、可简化、可用标准库替代的复杂度，只列不改
@@ -391,7 +392,7 @@ Bug 修复类改动按 Prove-It 规则验收：必须存在一个“无修复则
 
 三轴分工：`code-review` 管 Standards（项目规范）与 Spec（忠实实现需求），`ponytail-review` 管过度工程（可删除的复杂度），互补不替代。
 
-未提交改动也必须审查：先确定范围，分别检查 `git diff`、`git diff --cached` 和范围内未跟踪文件；若 `code-review` 仅支持已提交 diff，则另按 Standards 和 Spec/已确认需求两轴审查这些改动，记录范围与结果。不能为运行 review 擅自提交，也不能用已提交 diff 冒充覆盖工作树。
+未提交改动也必须审查：先确定范围，分别检查 `git diff`、`git diff --cached` 和范围内未跟踪文件，按 Standards 和 Spec/已确认需求两轴审查，记录范围与结果；同时存在已提交与未提交改动时分别审查并汇总覆盖范围。不能为运行 review 擅自提交，也不能用已提交 diff 冒充覆盖工作树。已提交 diff 无独立 Spec 时，Spec 轴以已确认需求为基准兜底审查，不得跳过该轴。
 
 review 结论统一用分级标签输出并按杠杆排序：
 
@@ -428,9 +429,9 @@ review 结论统一用分级标签输出并按杠杆排序：
 
 已有成文质量门槛（如 `constraint-driven-development` 产出的 CONSTRAINTS.md）时，扫描 diff 中的偷偷降标行为：新增抑制注释（@ts-ignore 等）、删除或跳过测试、放宽断言、修改阈值；发现即列出并要求解释，禁止静默放行。
 
-测试失败先区分根因：环境缺依赖（DB/Redis/MQ 连不上、服务未启动）或构建产物污染（IDE/LSP 写坏 class、增量编译跳过之导致 “Unresolved compilation problems” 类失败）标注“环境问题，非改动缺陷”并列出所需服务清单或恢复步骤（如 clean 重跑）；已记录此类陷阱的仓库跑测试前必须 clean。改动缺陷才回流 implement/diagnosing-bugs。禁止把环境失败算作改动失败，也禁止把改动失败归咎环境。第三类是 LSP/编辑器诊断误报：Lombok、MapStruct 等注解处理器项目的 IDE LSP 常按错误 JDK 版本解析，产生大量 log cannot be resolved、getter/setter undefined 类误报——以实际编译命令结果为准；与本次改动无关的 LSP 报错标注误报、不处理、不回流。
+测试失败先区分根因：连接类失败（DB/Redis/MQ 连不上、服务未启动）先核对本次 diff 是否改了地址/凭据/启动依赖，命中按改动缺陷回流，排除后才与环境缺依赖、构建产物污染（IDE/LSP 写坏 class、增量编译跳过之导致 “Unresolved compilation problems” 类失败）一并标注“环境问题，非改动缺陷”并列出所需服务清单或恢复步骤（如 clean 重跑）；已记录此类陷阱的仓库跑测试前必须 clean。改动缺陷才回流 implement/diagnosing-bugs。禁止把环境失败算作改动失败，也禁止把改动失败归咎环境。第三类是 LSP/编辑器诊断误报：Lombok、MapStruct 等注解处理器项目的 IDE LSP 常按错误 JDK 版本解析，产生大量 log cannot be resolved、getter/setter undefined 类误报——以实际编译命令结果为准；与本次改动无关的 LSP 报错标注误报、不处理、不回流。
 
-全量替换/清理类任务（常量化、重命名、硬编码清理、死代码删除）专项验证：改动完成后必须用原始搜索模式对全仓复扫，残留清零才算完成。首轮扫描禁用激进排除过滤——排除条件本身会漏掉目标（如按关键词排除时误滤含该词的目标行），应全量列出候选后逐条人工判定语义再排除；复扫发现遗漏时补改并再次复扫。同一字面量在不同上下文语义可能不同（如同一数字在一处是状态值、在另一处是“全部”通配、在第三处属另一套枚举体系），替换必须按语义分组映射到对应常量组，禁止按数字一刀切；语义存疑处用异常文案、交叉注释、常量定义等佐证链确认，确认不了的不动并记录。重复模式做 replaceAll 时匹配片段不含前导缩进，防不同缩进实例漏网。
+全量替换/清理类任务（常量化、重命名、硬编码清理、死代码删除）专项验证：改动完成后必须用原始搜索模式对全仓复扫，目标语义的待替换项清零才算完成；合法保留项列路径+语义+理由，语义不明项单列待确认，均不计入残留、不得为清零越范围替换。首轮扫描禁用激进排除过滤——排除条件本身会漏掉目标（如按关键词排除时误滤含该词的目标行），应全量列出候选后逐条人工判定语义再排除；复扫发现遗漏时补改并再次复扫。同一字面量在不同上下文语义可能不同（如同一数字在一处是状态值、在另一处是“全部”通配、在第三处属另一套枚举体系），替换必须按语义分组映射到对应常量组，禁止按数字一刀切；语义存疑处用异常文案、交叉注释、常量定义等佐证链确认，确认不了的不动并记录。重复模式做 replaceAll 时匹配片段不含前导缩进，防不同缩进实例漏网。
 
 人工验证回贴协议：agent 无法自行执行的验证项（真实库 EXPLAIN、SIT/UAT、人工渲染终审、需公司环境或人工操作的检查），列成待验证清单（每项含验证命令/操作步骤 + 预期结果 + 判定标准）交用户人工执行，等用户回贴结果后再分析裁决。等待期间相关结论标注“待用户验证”，不宣布完成、不静默跳过。
 
@@ -477,7 +478,7 @@ review 结论统一用分级标签输出并按杠杆排序：
 
 改动通过校验后按序收尾：
 
-1. 提交：`/dev-commit` command（项目专用提交指令优先——三行中文格式、pom 版本号刷新、排除清单；不手工拼 message，也不路由通用 `git-commit`）
+1. 提交：`/dev-commit` command（项目专用提交指令优先——三行中文格式、pom 版本号刷新、排除清单；不手工拼 message，也不路由通用 `git-commit`；调用时把用户提交授权语义显式传入其 `$ARGUMENTS`，未授权仅生成文案不执行提交）
 2. 发版前变更日志：`changelog-generator`
 3. Java/Maven 发版前依赖审计：`maven-dependency-audit`
 4. Java / Spring Boot 大版本升级专项：`java-migration`
@@ -558,7 +559,7 @@ CI/CD 管道配置按公司统一要求编写，部署发版走公司 DevOps 平
 
 1. 需求已清晰
 2. 直接 `implement`（叠加 `ponytail`）
-3. `code-review` + `ponytail-review`
+3. 两轴审查 + `ponytail-review`
 4. 跑验证（附证据）
 
 ### 路径 B：中大型功能
@@ -569,7 +570,7 @@ CI/CD 管道配置按公司统一要求编写，部署发版走公司 DevOps 平
 4. `to-tickets` / `planning-and-task-breakdown`（仅需拆票或执行计划时；只需 Spec 则止于上一步。产出即 agent-ready，不再 triage；仅外来原始 issue 才先走 `triage`）
 5. `constraint-driven-development`（如需质量线契约）
 6. `implement`（叠加 `ponytail` + `incremental-implementation`）
-7. `code-review` + `ponytail-review`（大改动扇出评审）
+7. 两轴审查 + `ponytail-review`（大改动扇出评审）
 8. 跑验证（附证据）
 9. `documentation-and-adrs`（如有不可逆决策）
 10. `ponytail-debt`（若留有 `ponytail:` 注释）
@@ -582,7 +583,7 @@ CI/CD 管道配置按公司统一要求编写，部署发版走公司 DevOps 平
 3. `doubt-driven-development`（关键架构决策定稿前）
 4. `to-spec` / `to-tickets`（若需多人协作）
 5. `implement`（叠加 `ponytail` + `incremental-implementation`）
-6. `code-review` + `ponytail-review`
+6. 两轴审查 + `ponytail-review`
 7. 跑验证（附证据）
 8. `improve-codebase-architecture` 或 `ponytail-audit`（可作为收尾）
 9. `ponytail-debt`（若留有 `ponytail:` 注释）
@@ -591,7 +592,7 @@ CI/CD 管道配置按公司统一要求编写，部署发版走公司 DevOps 平
 
 1. `diagnosing-bugs`（Stop-the-Line 保全证据；不可复现走四分支排查）
 2. 修复 + Prove-It 回归测试
-3. `code-review` + `ponytail-review`
+3. 两轴审查 + `ponytail-review`
 4. 跑验证（附证据）
 5. `handoff`（如需沉淀）
 
@@ -605,7 +606,7 @@ CI/CD 管道配置按公司统一要求编写，部署发版走公司 DevOps 平
 
 ## 不要这样做
 
-1. 不要把所有任务都强行走完整七阶段
+1. 不要把所有任务都强行走完整六层
 2. 不要在需求已清晰时重复 grill
 3. 不要在小修小补上硬拆 Spec 和 tickets
 4. 不要跳过 review 和验证直接宣布完成

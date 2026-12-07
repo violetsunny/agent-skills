@@ -1,7 +1,7 @@
 #!/bin/bash
 # bootstrap-deps.sh 隔离回归测试：临时 HOME + 模拟 npx，不触网、不写真实 ~/.agents
 # 用法: bash test-bootstrap-deps.sh    退出码 0=全过 1=有失败
-# 覆盖: 安装成功/npx 非零退出/空目录/缺 SKILL.md/多来源日志独立/幂等免 npx/MISS/MARKET/用法/HOME
+# 覆盖: 安装成功/npx 非零退出/空目录/缺 SKILL.md/多来源日志独立/幂等免 npx/MISS/MARKET/用法/HOME/失败残留重试
 set -u
 
 SUT="$(cd "$(dirname "$0")" && pwd)/bootstrap-deps.sh"
@@ -147,6 +147,22 @@ echo "T12 HOME 未设报 FATAL 退出 90"
 OUT=$(env -u HOME PATH="/usr/bin:/bin" bash "$SUT" grill-me 2>&1); RC=$?
 has "报 FATAL" "$OUT" "[DEP-INIT-FATAL]"
 eq "退出码 90" "$RC" "90"
+
+echo "T13 失败残留后重试必须重装，不得凭残留 SKILL.md 误判已装"
+new_home
+NPRC=1
+run_sut grill-me
+has "首装报 FAILED" "$OUT" "[DEP-INIT-FAILED] grill-me"
+if [ -f "$TH/.agents/skills/grill-me/SKILL.md" ]; then ok "失败但残留 SKILL.md（构造前提）"; else bad "前提不成立：无残留"; fi
+NPRC=0
+run_sut grill-me
+hasnt "重试不得判 OK" "$OUT" "[DEP-INIT-OK]"
+has "重试触发重装" "$OUT" "[DEP-INIT-RUN]"
+has "重装成功报 DONE" "$OUT" "[DEP-INIT-DONE] grill-me"
+eq "重试退出码 0" "$RC" "0"
+run_sut grill-me
+has "成功后幂等 OK" "$OUT" "[DEP-INIT-OK] grill-me"
+hasnt "成功后不再重装" "$OUT" "[DEP-INIT-RUN]"
 
 printf '\n通过 %d / 失败 %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1

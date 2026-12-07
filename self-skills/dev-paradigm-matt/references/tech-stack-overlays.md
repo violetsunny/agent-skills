@@ -4,7 +4,7 @@
 
 1. 专项只加深所在层的检查面，不改变层间路由顺序
 2. 同一层多个专项命中时按 diff 涉及面取舍，不全量跑
-3. 路由前按 SKILL.md 的依赖检查确认目标已安装，缺失时按其自动补装流程处理，失败再转人工或经确认改走其他路径
+3. 路由前按 SKILL.md 的依赖检查确认目标已安装，缺失时按其自动补装流程处理（含只读/禁写入豁免：不安装、仅报告降级），失败再转人工或经确认改走其他路径
 
 ## Java / Spring Boot 叠加
 
@@ -39,7 +39,7 @@
 
 按序：
 
-1. `/dev-commit` command — 项目专用提交指令（三行中文格式、pom 版本号刷新、排除清单），不路由通用 `git-commit`、不手工拼 message
+1. `/dev-commit` command — 项目专用提交指令（三行中文格式、pom 版本号刷新、排除清单），不路由通用 `git-commit`、不手工拼 message；调用时把用户提交授权语义显式传入其 `$ARGUMENTS`，未授权仅生成文案不执行提交
 2. `changelog-generator` — 发版前从 commits 生成 changelog（版本约定按 CLAUDE.md → git tags → CHANGELOG.md → 问用户探测）
 3. `maven-dependency-audit` — 发版前依赖四查（过期/冲突/无用/安全漏洞）
 4. `java-migration` — 仅 Java 大版本（8→11→17→21→25）或 Spring Boot 2.x→3.x 升级专项时

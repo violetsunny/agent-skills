@@ -1,8 +1,9 @@
 #!/bin/bash
 # dev-paradigm 依赖 skill 自动初始化：npx skills 生态（skills.sh CLI），面向分发环境冷启动
 # 用法: bootstrap-deps.sh <skill_name>...   按名补装缺失 skill（幂等：已装跳过）
-# 已装判定: $HOME/.agents/skills/<name>/SKILL.md 存在（空目录或只有其他文件不算已装）
+# 已装判定: $HOME/.agents/skills/<name>/SKILL.md 存在且无失败标记（空目录或只有其他文件不算已装）
 # 成功判定: npx 退出码 0 且安装后 SKILL.md 存在，二者缺一即 FAILED
+# 失败标记: FAILED 时落 $HOME/.agents/.dep-init-failed/<name>，重试不信任残留 SKILL.md 强制重装；DONE 时清除
 # 回归测试: bash test-bootstrap-deps.sh（隔离 HOME + 模拟 npx，不触网）
 #       bootstrap-deps.sh --all             冷启动：全量安装所有路由目标 skill
 # 前置: node/npx 可用、github 网络可达；安装位置 $HOME/.agents/skills/（npx skills -g）
@@ -15,6 +16,7 @@ set -u
 
 [ -n "${HOME:-}" ] || { echo "[DEP-INIT-FATAL] HOME 未设置，无法定位安装目录"; exit 90; }
 RUNTIME_SKILLS="$HOME/.agents/skills"
+FAIL_MARK_DIR="$HOME/.agents/.dep-init-failed"
 
 # skill → github 源映射（2026-11-06 自 lock 文件反查核实）
 source_of() {
@@ -49,7 +51,7 @@ fi
 missing=()
 rc=0
 for name in "$@"; do
-  if [ -f "$RUNTIME_SKILLS/$name/SKILL.md" ]; then
+  if [ -f "$RUNTIME_SKILLS/$name/SKILL.md" ] && [ ! -f "$FAIL_MARK_DIR/$name" ]; then
     echo "[DEP-INIT-OK] ${name}（已安装）"
     continue
   fi
@@ -87,8 +89,10 @@ if [ "${#missing[@]}" -gt 0 ]; then
     for n in $names; do
       if [ "$npx_rc" -eq 0 ] && [ -f "$RUNTIME_SKILLS/$n/SKILL.md" ]; then
         echo "[DEP-INIT-DONE] $n"
+        rm -f "$FAIL_MARK_DIR/$n"
       else
         echo "[DEP-INIT-FAILED] ${n}（npx 退出码 ${npx_rc}，安装后 SKILL.md 仍缺失或安装报错；检查网络/node，日志尾部如下，或手动安装）"
+        mkdir -p "$FAIL_MARK_DIR" && : > "$FAIL_MARK_DIR/$n"
         tail -5 "$log" | sed 's/^/    /'
         rc=1
       fi
