@@ -62,6 +62,16 @@ def require_approval():
         )
 
 
+def ensure_readable(path):
+    """供页前校验可读：不可读文件经回环供页会拿到**同源错误文档**（HTTP 404），
+
+    浏览器视其为正常页——审计误判空页 WARN、测高误得错误页高度、整页截图误记有效
+    bottom，三者都静默判过。故须在渲染前 fail-fast，不得交给浏览器兜底。
+    """
+    if not os.access(path, os.R_OK):
+        raise RuntimeError(f"页面不可读（权限/占用）：{path}")
+
+
 def chrome_args(width, height, budget, bypass=None):
     """核心 Chrome 参数：代理黑洞 + 后台联网关闭。禁加跨源本地读 flag。
 

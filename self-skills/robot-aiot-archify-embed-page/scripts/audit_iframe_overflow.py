@@ -47,6 +47,7 @@ from pathlib import Path
 
 from loopback_serve import (
     chrome_args,
+    ensure_readable,
     local_server,
     page_url,
     probe_copy,
@@ -194,11 +195,10 @@ def main():
             else:
                 print(f"[SKIP] {page} 不存在")
             continue
-        if not os.access(page, os.R_OK):
-            print(
-                f"[ERROR] {page} 不可读（权限/占用）：回环供页返回同源错误文档，"
-                "不得按空页 WARN 放过"
-            )
+        try:
+            ensure_readable(page)
+        except RuntimeError as e:
+            print(f"[ERROR] {e}：回环供页返回同源错误文档，不得按空页 WARN 放过")
             bad += 1
             continue
         try:

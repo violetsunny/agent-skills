@@ -14,7 +14,7 @@
 # wrapper 与 artifact 同源故 contentDocument 直读，无跨源本地读 flag；外部出站仍代理黑洞
 # 封死，bypass 只放行自己的回环端口。须用户显式设 ARCHIFY_RENDER_APPROVED=1，
 # 批次经 dlp_watch.py 执行（references/offline-env.md）。
-# exit: 0=成功 90=Chrome缺失 91=文件缺失 92=截图/探针失败 93=须人工定高 94=未获渲染授权
+# exit: 0=成功 90=Chrome缺失 91=文件缺失/不可读 92=截图/探针失败 93=须人工定高 94=未获渲染授权
 set -u
 
 src="$1"
@@ -25,6 +25,7 @@ out="${4:-}"
 CHROME="${CHROME_PATH:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
 [ -x "$CHROME" ] || { echo "[FATAL] Chrome 不存在，用 CHROME_PATH 覆盖" >&2; exit 90; }
 [ -f "$src" ] || { echo "[FATAL] 文件不存在: $src" >&2; exit 91; }
+[ -r "$src" ] || { echo "[FATAL] 文件不可读（权限/占用）: ${src}（回环供页会返回同源错误文档，不得据此定高）" >&2; exit 91; }
 
 if [ -n "$out" ]; then
   mkdir -p "$(dirname "$out")"

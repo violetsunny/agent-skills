@@ -2,7 +2,8 @@
 """渲染批次的零信任看门狗：把「渲染不得触发 file_send_limit 告警」变成可执行检查。
 
 所有 Chrome 渲染批次一律经此入口，跑完立即比对两份客户端日志，命中可归因新增即
-失败可见并停批（后续批次不得继续）。日志不可读时**拒绝渲染**，不静默放行。
+失败可见并停批（后续批次不得继续）。跑前日志不可读时**拒绝渲染**；跑后不可读则
+**前提无法核验**，同样 exit 1，不得宣称满足。不静默放行。
 
 用法:
     python3 dlp_watch.py [--marker 路径片段 ...] -- <渲染命令...>
@@ -39,6 +40,9 @@ ZS_LOG = Path(
 )
 KEYS = ("open file:", "file send audit info", "reportFileSend")
 DEFAULT_MARKERS = ("_probe-",)
+TAIL_SCAN_LINES = 3000
+EVIDENCE_MAX = 20
+EVIDENCE_CHARS = 200
 
 
 def read_lines(p):
@@ -52,11 +56,14 @@ def new_events(before, after):
     if after is None:
         return [], "日志不可读"
     if before is None:
-        return [x for x in after[-3000:] if any(k in x for k in KEYS)], "无前置基线"
+        return (
+            [x for x in after[-TAIL_SCAN_LINES:] if any(k in x for k in KEYS)],
+            "无前置基线",
+        )
     if len(after) < len(before):
         return (
-            [x for x in after[-3000:] if any(k in x for k in KEYS)],
-            "日志行数变短（疑似轮转），已退回尾部 3000 行扫描",
+            [x for x in after[-TAIL_SCAN_LINES:] if any(k in x for k in KEYS)],
+            f"日志行数变短（疑似轮转），已退回尾部 {TAIL_SCAN_LINES} 行扫描",
         )
     return [x for x in after[len(before) :] if any(k in x for k in KEYS)], ""
 
@@ -131,6 +138,12 @@ def main():
     print(f"[dlp_watch] 执行: {' '.join(cmd)}")
     child = subprocess.run(cmd, env=dict(os.environ), check=False)
     es_a, zs_a = read_lines(ES_LOG), read_lines(ZS_LOG)
+    if es_a is None or zs_a is None:
+        print(
+            "[dlp_watch][FATAL] 跑后日志不可读，无法核验「零可归因告警」前提；"
+            f"不得宣称满足。子进程 exit={child.returncode}"
+        )
+        return 1
     ev_es, n1 = new_events(es_b, es_a)
     ev_zs, n2 = new_events(zs_b, zs_a)
     for n in (n1, n2):
@@ -139,14 +152,14 @@ def main():
     mine = attributed(ev_es, markers)
     bg = [x for x in ev_es if x not in mine]
     print(
-        f"[dlp_watch] 新增 ES={len(es_a) - len(es_b) if es_a else '不可读'} "
-        f"ZS={len(zs_a) - len(zs_b) if zs_a else '不可读'}；"
+        f"[dlp_watch] 新增 ES={len(es_a) - len(es_b)} "
+        f"ZS={len(zs_a) - len(zs_b)}；"
         f"可归因命中={len(mine)} 背景={len(bg)} ZS上报={len(ev_zs)}(不可归因)"
     )
     if mine:
         print("[dlp_watch][STOP] 触发零信任告警，违反工作前提。证据：")
-        for x in mine[:20]:
-            print("   " + x[:200])
+        for x in mine[:EVIDENCE_MAX]:
+            print("   " + x[:EVIDENCE_CHARS])
         print("[dlp_watch][STOP] 后续渲染批次不得继续；先查因并交用户裁定。")
         return 1
     print(f"[dlp_watch] 前提满足：本批零可归因告警。子进程 exit={child.returncode}")

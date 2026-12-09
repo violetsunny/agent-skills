@@ -17,6 +17,8 @@ artifact 定高禁走像素口径，用 measure_iframe_height.sh。
 delta 为真实字体 vs 旧系统回退基线之差，预期非零（远程字体此前从未加载成功，
 所谓「联网基线」其实就是系统回退）——delta 非零 = 真实字体首次生效，不是回归。
 渲染失败或 bottom 触画布边（>= canvas-h-10）→ exit 1；基线缺失 → exit 2；
+页面不可读（权限/占用）记 RENDER_FAILED 并 exit 1——回环供页会返回同源错误文档，
+截图仍存在，不得据此记有效 bottom；
 未获用户渲染授权 → exit 94（干净拦停，不启 Chrome）。
 环境变量 CHROME_PATH 覆盖系统 Chrome。依赖 PIL。
 渲染经**回环 HTTP 供页**（loopback_serve）：Chrome 不打开本地文件，避开零信任
@@ -33,6 +35,7 @@ from PIL import Image
 
 from loopback_serve import (
     chrome_args,
+    ensure_readable,
     local_server,
     page_url,
     require_approval,
@@ -112,6 +115,17 @@ def main():
     failed, edge = [], []
     with local_server(root) as port:
         for page in pages:
+            try:
+                ensure_readable(root / f"{page}.html")
+            except RuntimeError as e:
+                failed.append(page)
+                results[page] = None
+                print(
+                    f"{page}: RENDER_FAILED {e}"
+                    "（回环供页返回同源错误文档，不得记有效 bottom）",
+                    flush=True,
+                )
+                continue
             try:
                 b = render(
                     png_dir / f"{page}.png",

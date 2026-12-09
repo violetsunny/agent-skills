@@ -2601,6 +2601,48 @@ def _(root):
         os.chmod(p, 0o644)
 
 
+@case("zerotrust: 不可读页三入口一致 fail-fast（bottoms RENDER_FAILED / .sh exit 91）")
+def _(root):
+    p = root / "shell.html"
+    p.write_text("<p>x</p>", encoding="utf-8")
+    os.chmod(p, 0)
+    env = dict(os.environ)
+    env.pop(APPROVAL_ENV, None)
+    try:
+        r = subprocess.run(
+            [sys.executable, str(SCRIPTS / "measure_shell_bottoms.py"), str(root)],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        out = r.stdout + r.stderr
+        assert r.returncode == 1, (r.returncode, out)
+        assert "RENDER_FAILED" in out and "不可读" in out, out
+        assert "bottom=" not in out, out
+        s = subprocess.run(
+            ["bash", str(SCRIPTS / "measure_iframe_height.sh"), str(p), "1134"],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        so = s.stdout + s.stderr
+        assert s.returncode == 91, (s.returncode, so)
+        assert "不可读" in so, so
+    finally:
+        os.chmod(p, 0o644)
+
+
+@case("zerotrust: 可读性校验归一共享 helper，三入口均实际接上")
+def _(root):
+    t = (SCRIPTS / "loopback_serve.py").read_text(encoding="utf-8")
+    assert "def ensure_readable(" in t, "共享 helper 缺 ensure_readable"
+    for name in ("audit_iframe_overflow.py", "measure_shell_bottoms.py"):
+        s = (SCRIPTS / name).read_text(encoding="utf-8")
+        assert "ensure_readable(" in s, f"{name} 未实际调用 ensure_readable"
+    sh = (SCRIPTS / "measure_iframe_height.sh").read_text(encoding="utf-8")
+    assert '[ -r "$src" ]' in sh, ".sh 缺可读性校验"
+
+
 @case("zerotrust: 三个渲染入口均经闸门与回环供页（静态守卫）")
 def _(root):
     for name in ZT_SCRIPTS[:3]:
@@ -2648,6 +2690,23 @@ def _(root):
         os.environ, ZT_ES_LOG=str(root / "nope.log"), ZT_ZS_LOG=str(root / "nope2.log")
     )
     zt_run(root, "pass", env=env, code=1, contains=["日志不可读", "拒绝渲染"])
+
+
+@case("zerotrust: 看门狗跑后日志不可读时不得宣称前提满足（exit 1）")
+def _(root):
+    env = zt_env(root)
+    child = "import os,pathlib;p=pathlib.Path(os.environ['ZT_ES_LOG']);os.chmod(p,0)"
+    try:
+        zt_run(
+            root,
+            child,
+            env=env,
+            code=1,
+            contains=["跑后日志不可读", "无法核验"],
+            absent=["前提满足"],
+        )
+    finally:
+        os.chmod(env["ZT_ES_LOG"], 0o644)
 
 
 @case("zerotrust: 看门狗命中可归因告警即 exit 1 停批并打印证据")

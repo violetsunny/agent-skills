@@ -23,11 +23,11 @@
 
 **工作前提（用户裁定）**：渲染不得触发零信任告警。批次一律经 `scripts/dlp_watch.py` 执行——跑前快照两份日志 → 跑后比对新增 → 按路径归因（排除用户自己 Chrome 的背景噪声）→ 命中即打印证据 exit 1 停批，后续批次不得继续；**日志不可读时拒绝渲染**，不静默放行。ZS 的 `reportFileSend` 行不含路径也无 request ID，**不可归因**，只作背景计数。
 
-**渲染闸门**：须用户显式设 `ARCHIFY_RENDER_APPROVED=1`，未设则三个脚本拒绝渲染（.sh exit 94，.py 抛 RuntimeError）。agent 不得自行设置；`dlp_watch.py` 也不自行授予，只透传已有环境。闸门是互锁，不是解决方案。
+**渲染闸门**：须用户显式设 `ARCHIFY_RENDER_APPROVED=1`，未设则三个脚本拒绝渲染（CLI 均 exit 94；两个 .py 内部抛 RuntimeError，在渲染调用点捕获后干净退出，不抛 traceback）。agent 不得自行设置；`dlp_watch.py` 也不自行授予，只透传已有环境。闸门是互锁，不是解决方案。
 
 ```bash
 ARCHIFY_RENDER_APPROVED=1 python3 <skill-dir>/scripts/dlp_watch.py \
-  --marker <交付目录名> -- python3 <skill-dir>/scripts/audit_iframe_overflow.py <root> --require-pages
+  --marker <交付目录名> -- python3 <skill-dir>/scripts/audit_iframe_overflow.py <root>/ch*.html --require-pages
 ```
 
 ### 仍然成立的外联纪律（属离线保真与外发禁令，不是 file_send_limit 的成因）
