@@ -51,12 +51,22 @@
     提取结果，wrapper 脚本源码里的 'RESULT::' 字面量不被误匹配（NO_ACCESS/PENDING 显式归因判
     ERROR、NO_IFRAME 判空、FRAME 行正确解析、畸形 FRAME 降级 ERROR、实体解码），脱离 Chrome 单测。
     必检下「页存在但无 iframe」的 WARN 分支须真实 Chrome，不在本自检内（见交付报告人工验证项）。
+  零信任渲染前提（loopback_serve.py / dlp_watch.py / 三个渲染脚本）：源码不得含本地文件协议
+    URL 与跨源本地读 flag（Chrome 打开本地文件即触发 file_send_limit，代理黑洞零效果）；
+    回环 URL 形如 http://127.0.0.1:<port>/<name>；bypass 窄化为指定端口且不与 <-loopback>
+    并存、外部出站仍黑洞；local_server 真实供页、退出即关、probe_copy 副本即删；
+    未获用户显式授权时闸门拒绝渲染，两个 .py 干净拦停 exit 94（不抛 traceback、不启 Chrome）；
+    三个渲染入口均**实际调用**闸门与回环供页（静态守卫，仅 import 不算接上）；
+    看门狗增量过滤四分支（基线/轮转/无基线/不可读）、按路径归因排除背景噪声、
+    日志不可读拒绝渲染、命中可归因告警 exit 1 停批并打印证据、零命中放行并透传子进程
+    exit code、**不自行授予闸门 env**。受控 Chrome 实证不在本自检内（须用户授权，见交付报告）。
 
 用法: python3 selfcheck.py [-v]
 exit 0 = 全部用例通过；exit 1 = 存在失败用例（打印用例名与实际输出）。
 """
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -2421,6 +2431,252 @@ def _(root):
             ["问题 0 项"],
             absent=["iframe 目标缺失"],
         )
+
+
+ZT_SCRIPTS = (
+    "measure_iframe_height.sh",
+    "measure_shell_bottoms.py",
+    "audit_iframe_overflow.py",
+    "loopback_serve.py",
+)
+LOCAL_PROTO = "file" + "://"
+CROSS_ORIGIN_FLAG = "--allow-file-access-from-files"
+APPROVAL_ENV = "ARCHIFY_RENDER_APPROVED"
+
+
+def zt_env(root, **extra):
+    es, zs = root / "es.log", root / "zs.log"
+    es.touch()
+    zs.touch()
+    return dict(os.environ, ZT_ES_LOG=str(es), ZT_ZS_LOG=str(zs), **extra)
+
+
+def zt_run(root, child_code, env=None, code=0, contains=(), absent=()):
+    env = env if env is not None else zt_env(root)
+    r = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPTS / "dlp_watch.py"),
+            "--",
+            sys.executable,
+            "-c",
+            child_code,
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    out = r.stdout + r.stderr
+    assert r.returncode == code, (
+        f"dlp_watch 期望 exit {code} 实际 {r.returncode}\n{out}"
+    )
+    for s in contains:
+        assert s in out, f"dlp_watch 输出缺 {s!r}\n{out}"
+    for s in absent:
+        assert s not in out, f"dlp_watch 输出不应含 {s!r}\n{out}"
+    return out
+
+
+@case("zerotrust: 渲染脚本与共享供页 helper 源码不得含本地文件协议 URL")
+def _(root):
+    for name in ZT_SCRIPTS:
+        p = SCRIPTS / name
+        assert p.is_file(), f"缺 {name}"
+        assert LOCAL_PROTO not in p.read_text(encoding="utf-8"), (
+            f"{name} 仍含本地文件协议 URL：Chrome 打开本地文件即触发 file_send_limit 审计上报"
+        )
+
+
+@case("zerotrust: 渲染脚本不得带跨源本地读 flag（同源回环后不需要）")
+def _(root):
+    for name in ZT_SCRIPTS:
+        assert CROSS_ORIGIN_FLAG not in (SCRIPTS / name).read_text(encoding="utf-8"), (
+            name
+        )
+
+
+@case("zerotrust: 共享 helper 回环 URL + 窄化 bypass + 外部出站仍黑洞")
+def _(root):
+    import loopback_serve as L
+
+    assert L.page_url(54321, "x.html") == "http://127.0.0.1:54321/x.html"
+    a = L.chrome_args(1200, 800, 6000)
+    assert "--proxy-server=127.0.0.1:1" in a, a
+    assert "--proxy-bypass-list=<-loopback>" in a, a
+    assert CROSS_ORIGIN_FLAG not in a, a
+    b = L.chrome_args(1200, 800, 6000, bypass="127.0.0.1:54321")
+    assert "--proxy-bypass-list=127.0.0.1:54321" in b, b
+    assert "--proxy-bypass-list=<-loopback>" not in b, b
+    assert "--proxy-server=127.0.0.1:1" in b, b
+
+
+@case("zerotrust: local_server 真实供页、仅绑回环、退出即关且副本即删")
+def _(root):
+    import urllib.error
+    import urllib.request
+
+    import loopback_serve as L
+
+    with L.local_server(root) as port:
+        with L.probe_copy(root, "_probe-selfcheck", "<p>ok</p>") as cp:
+            assert cp.parent == root, cp
+            with urllib.request.urlopen(L.page_url(port, cp.name), timeout=5) as r:
+                assert r.read().decode() == "<p>ok</p>"
+            assert str(port) in L.page_url(port, cp.name)
+        assert not cp.exists(), "probe_copy 退出后未删副本"
+        try:
+            urllib.request.urlopen(L.page_url(port, "x"), timeout=2)
+            raise AssertionError("服务退出后仍可达")
+        except urllib.error.URLError:
+            pass
+    assert not list(root.glob("_probe-selfcheck*")), root
+
+
+@case("zerotrust: 未获用户显式授权时闸门拒绝渲染")
+def _(root):
+    import loopback_serve as L
+
+    saved = os.environ.pop(APPROVAL_ENV, None)
+    try:
+        try:
+            L.require_approval()
+            raise AssertionError("缺渲染审批闸门：未批准仍可渲染")
+        except RuntimeError as e:
+            assert APPROVAL_ENV in str(e), e
+        os.environ[APPROVAL_ENV] = "1"
+        L.require_approval()
+    finally:
+        if saved is None:
+            os.environ.pop(APPROVAL_ENV, None)
+        else:
+            os.environ[APPROVAL_ENV] = saved
+
+
+@case("zerotrust: 未授权时两个 .py 干净拦停 exit 94，不抛 traceback 不启 Chrome")
+def _(root):
+    (root / "empty.html").write_text("", encoding="utf-8")
+    env = dict(os.environ)
+    env.pop(APPROVAL_ENV, None)
+    for script, args in (
+        ("audit_iframe_overflow.py", [root / "empty.html", "--require-pages"]),
+        ("measure_shell_bottoms.py", [root]),
+    ):
+        r = subprocess.run(
+            [sys.executable, str(SCRIPTS / script)] + [str(a) for a in args],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        out = r.stdout + r.stderr
+        assert r.returncode == 94, (script, r.returncode, out)
+        assert "[ERROR]" in out and APPROVAL_ENV in out, (script, out)
+        assert "Traceback" not in out, (script, out)
+
+
+@case("zerotrust: 不可读页显式 ERROR exit 1，不得降级为空页 WARN（回环供页副作用）")
+def _(root):
+    p = root / "noaccess.html"
+    p.write_text('<iframe src="archify-x.html"></iframe>', encoding="utf-8")
+    os.chmod(p, 0)
+    env = dict(os.environ)
+    env.pop(APPROVAL_ENV, None)
+    try:
+        r = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPTS / "audit_iframe_overflow.py"),
+                str(p),
+                "--require-pages",
+            ],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        out = r.stdout + r.stderr
+        assert r.returncode == 1, (r.returncode, out)
+        assert "[ERROR]" in out and "不可读" in out, out
+        assert "[WARN]" not in out, out
+        assert "合计溢出/错误数: 1" in out, out
+    finally:
+        os.chmod(p, 0o644)
+
+
+@case("zerotrust: 三个渲染入口均经闸门与回环供页（静态守卫）")
+def _(root):
+    for name in ZT_SCRIPTS[:3]:
+        t = (SCRIPTS / name).read_text(encoding="utf-8")
+        assert "loopback_serve" in t, f"{name} 未复用共享 helper"
+        for call in ("require_approval()", "local_server(", "page_url("):
+            assert call in t, f"{name} 未实际调用 {call}（仅 import 不算接上）"
+
+
+@case("zerotrust: 看门狗增量过滤四分支（基线/轮转/无基线/不可读）")
+def _(root):
+    import dlp_watch as W
+
+    fake = [
+        "[t1] app:Chrome open file:/x/a.html",
+        "[t2] unrelated line",
+        '[t3] file send audit info:{"strategyType":"file_send_limit"}',
+        "[t4] reportFileSend return: ok",
+    ]
+    got, note = W.new_events(fake[:1], fake)
+    assert len(got) == 2 and not note and all("t1" not in x for x in got), (got, note)
+    got, note = W.new_events(fake, fake[:2])
+    assert note and "轮转" in note, note
+    got, note = W.new_events(None, fake)
+    assert len(got) == 3 and "基线" in note, (got, note)
+    assert W.new_events(fake, None)[1] == "日志不可读"
+
+
+@case("zerotrust: 看门狗按路径归因，排除他人探针与背景噪声")
+def _(root):
+    import dlp_watch as W
+
+    mixed = [
+        "[t5] open file:/Users/x/other/_probe-tmp-999.html",
+        "[t6] open file:/repo/validation/_zt-verify-abc/shell.html",
+        "[t7] open file:/Users/x/Downloads/unrelated.pdf",
+    ]
+    got = W.attributed(mixed, ["_zt-verify-abc"])
+    assert len(got) == 1 and "_zt-verify-abc" in got[0], got
+
+
+@case("zerotrust: 看门狗日志不可读时拒绝渲染（不静默放行）")
+def _(root):
+    env = dict(
+        os.environ, ZT_ES_LOG=str(root / "nope.log"), ZT_ZS_LOG=str(root / "nope2.log")
+    )
+    zt_run(root, "pass", env=env, code=1, contains=["日志不可读", "拒绝渲染"])
+
+
+@case("zerotrust: 看门狗命中可归因告警即 exit 1 停批并打印证据")
+def _(root):
+    child = (
+        "import os,pathlib;"
+        "p=pathlib.Path(os.environ['ZT_ES_LOG']);"
+        "p.write_text(p.read_text()+'[t9] app:Chrome open file:/x/_probe-overflow-1.html\\n')"
+    )
+    zt_run(root, child, code=1, contains=["STOP", "_probe-overflow-1.html", "不得继续"])
+
+
+@case("zerotrust: 看门狗零可归因新增时放行并透传子进程 exit code")
+def _(root):
+    child = (
+        "import os,pathlib,sys;"
+        "p=pathlib.Path(os.environ['ZT_ES_LOG']);"
+        "p.write_text(p.read_text()+'[t9] app:Chrome open file:/Users/x/Downloads/unrelated.pdf\\n');"
+        "sys.exit(7)"
+    )
+    zt_run(root, child, code=7, contains=["前提满足", "背景=1"], absent=["STOP"])
+
+
+@case("zerotrust: 看门狗不得自行授予渲染闸门")
+def _(root):
+    env = zt_env(root)
+    env.pop(APPROVAL_ENV, None)
+    child = f"import os,sys;sys.exit(0 if os.environ.get({APPROVAL_ENV!r})=='1' else 3)"
+    zt_run(root, child, env=env, code=3, absent=["STOP"])
 
 
 def main():

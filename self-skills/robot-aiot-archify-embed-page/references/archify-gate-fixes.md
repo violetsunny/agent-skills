@@ -37,7 +37,7 @@
 
 ## sequence 类 harness 测高
 
-角点采样对 100vh 居中产物在任何窗口高都报触底，无干净不动点。改父页 harness：iframe 加载产物 + `getBoundingClientRect` 读 SVGH 与 scrollHeight，Chrome 加 `--allow-file-access-from-files --virtual-time-budget=4000 --dump-dom`；iframe 定高取 scrollHeight，接受内部滚动（固有行为，非缺陷）。
+角点采样对 100vh 居中产物在任何窗口高都报触底，无干净不动点。改父页 harness：iframe 加载产物 + `getBoundingClientRect` 读 SVGH 与 scrollHeight，Chrome 加 `--virtual-time-budget=4000 --dump-dom`，**经 `loopback_serve` 回环 HTTP 同源供页**（harness 副本写产物同目录、iframe src 用相对名 → 同源直读 `contentDocument`，**禁跨源本地读 flag、禁直开本地文件**，见 offline-env.md）；iframe 定高取 scrollHeight，接受内部滚动（固有行为，非缺陷）。整批经 `dlp_watch.py` 执行，闸门 `ARCHIFY_RENDER_APPROVED=1` 须用户显式设置。
 
 ## 版本注意
 
@@ -67,4 +67,4 @@
 - 3.3.4 把 Explainer 默认改为轻量询问模式（主动出页需 opt-in，on-demand 可 opt-out），不再默认主动生成解释页。
 - 从上游替换时保留 `_mideameta.json`（市场安装溯源，非上游内容）：`rsync -a --exclude='_mideameta.json' repo/archify/ ~/.agents/skills/archify/`（增改覆盖）。**禁默认加 `--delete`**——它会删目标侧文件，与「`~/.agents/` 与仓库只允许增改」冲突；上游已移除而本地残留的文件须先列路径清单交用户裁决，授权后才清理。该 meta 仍指向市场 3.3.2 包，与实际的 3.3.4 代码不一致，属已知状态。
 - 升级后 `node bin/archify.mjs doctor` 全 ok；installed==latest，重 finalize 不产生更新提示。
-- 离线验证改代理黑洞（见 offline-env.md）：`--host-resolver-rules` 的解析尝试仍被 DLP 捕获，已废弃。
+- 离线验证改代理黑洞（见 offline-env.md）：`--host-resolver-rules` 的解析尝试仍被零信任客户端捕获，已废弃（2026-11-27 用户纠正）。**代理黑洞对 `file_send_limit` 告警零效果**——该告警触发点是 Chrome 打开本地文件，与外联无关；渲染一律改回环 HTTP 供页 + 闸门 + 看门狗（offline-env.md）。

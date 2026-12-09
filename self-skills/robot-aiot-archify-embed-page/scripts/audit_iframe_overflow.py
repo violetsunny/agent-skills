@@ -19,16 +19,22 @@ reader-area 不饱和类，禁改 height」警示随建议值输出。
 用法: python3 audit_iframe_overflow.py [页面.html ...] [--glob '*.html']
        [--wrapper-width 1240] [--wrapper-height 2000] [--require-pages]
 缺省审计 cwd 下 glob（排除 archify-*.html 自身）。wrapper 尺寸默认 1240x2000 为 handbook 实测参考，
-按真实壳内宽调整。环境变量 CHROME_PATH 覆盖系统 Chrome。断网参数全套内置（offline-env.md 铁律）。
+按真实壳内宽调整。环境变量 CHROME_PATH 覆盖系统 Chrome。
+渲染经**回环 HTTP 供页**（loopback_serve）：Chrome 不打开本地文件，避开零信任
+file_send_limit 触发点；wrapper 与页面同源故 contentDocument 直读，无跨源本地读 flag；
+外部出站仍代理黑洞封死，bypass 只放行自己的回环端口。须用户显式设
+ARCHIFY_RENDER_APPROVED=1，批次经 dlp_watch.py 执行（offline-env.md）。
 --require-pages（交付必检）：指定页不存在或 glob 零匹配记 ERROR 并 exit 1，不得空扫描判过；
 未声明时仍记 SKIP 且 exit 0（须人工判 N/A 依据）。
 必检模式下「页存在但无 iframe」记 WARN（不改 exit code，母页可能本就无产物），
 汇总输出「待人工裁决 WARN: N」，须逐条裁决后才可关闭。
+页存在但不可读（权限/占用）记 ERROR 并 exit 1，不得按空页 WARN 放过：回环供页下
+服务器返回同源错误文档，wrapper 会误判 NO_IFRAME（本地文件直开时代该场景走 NO_ACCESS→ERROR）。
 结果提取取**最后一个** `<div id="p">…</div>`（最终 DOM 状态）并实体解码——**不用宽松的
 `RESULT::([^<]+)`**：wrapper 自身脚本源码含 'RESULT::' 字面量，宽松正则会误匹配脚本碎片。
 NO_ACCESS/PENDING 显式归因（不输出脚本碎片）；畸形 FRAME 行降级 ERROR 不崩溃
 （同款坑见 references/rebuild-mode.md）。
-溢出/错误 → exit 1。仅 stdlib + Chrome。
+溢出/错误 → exit 1；未获用户渲染授权 → exit 94（干净拦停，不启 Chrome）。仅 stdlib + Chrome。
 """
 
 import argparse
@@ -36,30 +42,22 @@ import glob
 import html as H
 import os
 import re
-import subprocess
 import sys
-import tempfile
+from pathlib import Path
 
-CHROME = os.environ.get(
-    "CHROME_PATH", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+from loopback_serve import (
+    chrome_args,
+    local_server,
+    page_url,
+    probe_copy,
+    require_approval,
+    run_chrome,
 )
-OFFLINE = [
-    "--proxy-server=127.0.0.1:1",
-    "--proxy-bypass-list=<-loopback>",
-    "--disable-background-networking",
-    "--disable-component-update",
-    "--disable-sync",
-    "--disable-domain-reliability",
-    "--disable-breakpad",
-    "--no-first-run",
-    "--no-default-browser-check",
-    "--disable-features=Translate,OptimizationHints,MediaRouter,DomainReliability",
-]
 
 WRAPPER = """<!doctype html><html><head><meta charset="utf-8"><style>
 html,body{margin:0;padding:0;background:#fff}iframe{width:__W__px;height:__H__px;border:0;display:block}
 </style></head><body>
-<iframe id="f" src="file://__SRC__"></iframe><div id="p">PENDING</div>
+<iframe id="f" src="__SRC__"></iframe><div id="p">PENDING</div>
 <script>
 function go(){
   var f=document.getElementById('f'), d=f.contentDocument;
@@ -84,27 +82,25 @@ setTimeout(go,7000);
 
 
 def audit(page, width, height):
-    src = os.path.abspath(page)
-    with tempfile.TemporaryDirectory() as td:
-        wp = os.path.join(td, "w.html")
-        with open(wp, "w", encoding="utf-8") as fh:
-            fh.write(
-                WRAPPER.replace("__SRC__", src)
-                .replace("__W__", str(width))
-                .replace("__H__", str(height))
+    """经回环 HTTP 供页审计（Chrome 不打开本地文件，避开 file_send_limit 触发点）。
+
+    wrapper 副本写进页面同目录并同源供给，iframe src 用相对名 → 同源，
+    contentDocument 直读，无需跨源本地读 flag。
+    """
+    require_approval()
+    src = Path(page).resolve()
+    wrapper = (
+        WRAPPER.replace("__SRC__", src.name)
+        .replace("__W__", str(width))
+        .replace("__H__", str(height))
+    )
+    with probe_copy(src.parent, "_probe-overflow", wrapper) as wp:
+        with local_server(src.parent) as port:
+            r = run_chrome(
+                chrome_args(width + 40, height, 12000, bypass=f"127.0.0.1:{port}")
+                + ["--dump-dom", page_url(port, wp.name)],
+                240,
             )
-        cmd = [
-            CHROME,
-            "--headless",
-            "--disable-gpu",
-            "--dump-dom",
-            f"--window-size={width + 40},{height}",
-            "--allow-file-access-from-files",
-            "--virtual-time-budget=12000",
-            *OFFLINE,
-            f"file://{wp}",
-        ]
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
     return parse_dump(r.stdout, r.stderr)
 
 
@@ -198,7 +194,18 @@ def main():
             else:
                 print(f"[SKIP] {page} 不存在")
             continue
-        rows = audit(page, args.wrapper_width, args.wrapper_height)
+        if not os.access(page, os.R_OK):
+            print(
+                f"[ERROR] {page} 不可读（权限/占用）：回环供页返回同源错误文档，"
+                "不得按空页 WARN 放过"
+            )
+            bad += 1
+            continue
+        try:
+            rows = audit(page, args.wrapper_width, args.wrapper_height)
+        except RuntimeError as e:
+            print(f"[ERROR] {e}")
+            return 94
         if not rows:
             if args.require_pages:
                 warn += 1

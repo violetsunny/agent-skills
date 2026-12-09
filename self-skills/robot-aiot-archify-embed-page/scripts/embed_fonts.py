@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """页面字体离线内嵌：把 Google Fonts 外联替换/注入为 base64 @font-face 内嵌样式。
 
-公司受限网络环境铁律：外联尝试即触发 DLP 告警，无论加载成败（见 references/offline-env.md）。
-本脚本用 urllib CLI 下载 Google 原版 woff2（非浏览器，不产生 Chrome 外发信号），
-按页实际码点取需子集：
+公司受限网络环境铁律：交付页渲染期自动加载型外联必须为 0（见 references/offline-env.md）。
+本脚本用 urllib CLI 下载 Google 原版 woff2（非浏览器，不产生 Chrome 渲染期外联信号；
+下载类安装属用户允许的外联边界），按页实际码点取需子集：
   - 正文族（Geist / Geist Mono / 被引用的 CJK sans）：全页文本码点
   - 衬线族（Instrument Serif / Noto Serif / Noto Serif SC|TC）：仅 h1 + .callout 文本码点
   - 未被页面 CSS 引用的族直接丢弃

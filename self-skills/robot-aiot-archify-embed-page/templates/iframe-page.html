@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{{PAGE_TITLE}}</title>
-  <!-- 默认零外联（公司 DLP：外联尝试即告警，无论成败）。品牌字体保真需求用 scripts/embed_fonts.py 注入内嵌 @font-face，见 references/offline-env.md -->
+  <!-- 默认零外联（公司受限网络：交付页渲染期自动加载型外联必须为 0；远程字体被阻断从未加载成功，页面会静默用系统回退）。品牌字体保真需求用 scripts/embed_fonts.py 注入内嵌 @font-face，见 references/offline-env.md -->
   <style>
 
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }

@@ -59,9 +59,9 @@
 
 geometry 扫描：`scripts/check_svg_geometry.py <root> --include-artifacts`（默认 glob `*.html` 已含 artifact；窄 glob 时用 --include-artifacts 补齐）。`check_file(Path)` 可 import 单独调用（传 Path 对象，传 str 报 AttributeError）。
 
-executable 入口：`scripts/wrap_up_scan.py`（锚点/家族并集/assets/渲染期自动外联/sha receipt/geometry/index，problems 非空 exit 1；清理纪律保留的探针/对照 html 副本须 --exclude，否则误报 index 缺页）、`scripts/measure_shell_bottoms.py`（shell bottom）、`scripts/audit_iframe_overflow.py`（既有页 iframe 溢出批量审计，建议值须按测高 .sh 复测定高；交付必检带 `--require-pages`，缺页/glob 零匹配判 ERROR exit 1；**页存在但无 iframe 判 WARN**——不改 exit code，须逐条人工裁决，汇总行单列 WARN 计数）。RESULT 提取取**最后一个** `<div id="p">(.*?)</div>`（最终 DOM 状态）+ `html.unescape`（宽松正则会误匹配 wrapper 自身脚本源码，把 JS 碎片当结果行）；NO_ACCESS/PENDING 显式归因，畸形 FRAME 行降级 ERROR 不崩溃。
+executable 入口：`scripts/wrap_up_scan.py`（锚点/家族并集/assets/渲染期自动外联/sha receipt/geometry/index，problems 非空 exit 1；清理纪律保留的探针/对照 html 副本须 --exclude，否则误报 index 缺页）、`scripts/measure_shell_bottoms.py`（shell bottom）、`scripts/audit_iframe_overflow.py`（既有页 iframe 溢出批量审计，建议值须按测高 .sh 复测定高；交付必检带 `--require-pages`，缺页/glob 零匹配判 ERROR exit 1；**页存在但无 iframe 判 WARN**——不改 exit code，须逐条人工裁决，汇总行单列 WARN 计数）。RESULT 提取取**最后一个** `<div id="p">(.*?)</div>`（最终 DOM 状态）+ `html.unescape`（宽松正则会误匹配 wrapper 自身脚本源码，把 JS 碎片当结果行）；NO_ACCESS/PENDING 显式归因，畸形 FRAME 行降级 ERROR 不崩溃。两个渲染脚本均经 `loopback_serve` 回环 HTTP 供页（Chrome 不打开本地文件）+ 闸门 `ARCHIFY_RENDER_APPROVED=1`（须用户显式设置），批次经 `scripts/dlp_watch.py` 执行并核查日志零可归因新增，取证日志归档 `<交付根>/_review/`（offline-env.md / env-config.md）。
 
-分段切片的 band 区间用节偏移探针定：wrapper iframe 加载页面 + `--dump-dom --allow-file-access-from-files`，JS 输出 h2[id]/h3/.cards/.doclist/.pagenav/.footer 的 `getBoundingClientRect().top`；提取正则收紧为 `<pre id="res">RESULT::([^<]*)</pre>`（宽松正则会误匹配 wrapper 自身脚本源码）。band 相邻重叠裁切；没拍到组件主体只能报「覆盖缺口」补裁，不能猜。
+分段切片的 band 区间用节偏移探针定：wrapper iframe 加载页面 + `--dump-dom`，**经 `loopback_serve` 回环 HTTP 同源供页**——wrapper 副本写页面同目录（`probe_copy`）、iframe src 用相对名，同源故 `contentDocument` 直读，**禁跨源本地读 flag、禁直开本地文件**（零信任 `file_send_limit` 触发点，见 offline-env.md）；JS 输出 h2[id]/h3/.cards/.doclist/.pagenav/.footer 的 `getBoundingClientRect().top`；提取正则收紧为 `<pre id="res">RESULT::([^<]*)</pre>`（宽松正则会误匹配 wrapper 自身脚本源码）。band 相邻重叠裁切；没拍到组件主体只能报「覆盖缺口」补裁，不能猜。整批经 `dlp_watch.py` 执行，闸门 `ARCHIFY_RENDER_APPROVED=1` 须用户显式设置。
 
 ## 7. 变体
 
