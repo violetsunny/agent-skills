@@ -25,7 +25,7 @@ exit≠0 立即中止，不得降级、不得跳过。脚本校验 `~/.agents/sk
 - **重建模式**：替换已被引用的既有页面（原地覆盖、全章 verbatim 移植、锚点保留、量化验收）。先读 `references/rebuild-mode.md` 再动手，主流程第 3/5/6 步以该文件为准。
 - **拆分模式**：长章拆概览+子页家族，或新文档体量≈整章新建家族。先读 `references/split-mode.md` 再动手，与重建模式约束叠加生效。
 - **单文件自包含**：用户明确要求时不走 iframe，改走 `references/variants.md` 静态 SVG 移植路线。
-- **公司受限网络**：禁任何自动外联**上传**文件；依赖与字体的下载类自动安装允许（precheck git clone/npx、embed_fonts.py urllib）。交付页渲染期自动加载型外联必须为 0。**任何 Chrome 渲染（含手动截图）禁直开本地文件**——零信任 `file_send_limit` 的触发点是「审计浏览器打开本地文件」这一动作，与是否外联无关，代理黑洞对它零效果；一律经 `scripts/loopback_serve.py` 回环 HTTP 供页，批次经 `scripts/dlp_watch.py` 执行并核查日志零可归因新增，且须用户显式设 `ARCHIFY_RENDER_APPROVED=1`（agent 不得自行设置，看门狗也不自行授予）。字体保真、断网参数、告警机制与证据边界见 `references/offline-env.md`。**用本 skill 渲染项目页时，项目自有渲染脚本若把 Chrome profile 建在受监控源码树内（如 `<repo>/validation/_chrome-*`）须先改造再渲染**：profile 移系统临时目录（保留隔离 + `TemporaryDirectory` 自动清理）或去 `--user-data-dir` 用默认 profile，交付内容仍回环供页、监控可见性不变（卫生整改非规避）；改后必经 `dlp_watch.py` 实测、命中即停批不宣称成功。诊断 / 改造模式 / 不变量 / 验证 / 禁令见 offline-env.md「项目渲染脚本合规改造」。
+- **公司受限网络**：禁任何自动外联**上传**文件；依赖与字体的下载类自动安装允许（precheck git clone/npx、embed_fonts.py urllib）。交付页渲染期自动加载型外联必须为 0。**任何 Chrome 渲染（含手动截图）禁直开本地文件**——零信任 `file_send_limit` 的触发点是「审计浏览器打开本地文件」这一动作，与是否外联无关，代理黑洞对它零效果；一律经 `scripts/loopback_serve.py` 回环 HTTP 供页，批次经 `scripts/dlp_watch.py` 执行并核查日志零可归因新增，且须用户显式设 `ARCHIFY_RENDER_APPROVED=1`（agent 不得自行设置，看门狗也不自行授予）。字体保真、断网参数、告警机制与证据边界见 `references/offline-env.md`。**用本 skill 渲染项目页时，项目自有渲染脚本若把 Chrome profile 建在受监控源码树内（如 `<repo>/validation/_chrome-*`）须先只读诊断、把候选改造交用户裁决，获授权后才改造再渲染**：profile 移系统临时目录（保留隔离 + `TemporaryDirectory` 自动清理）或去 `--user-data-dir` 用默认 profile，交付内容仍回环供页、监控可见性不变；是否属规避须安全团队裁定，agent 不得自称合规。改后必经 `dlp_watch.py` 实测、命中即停批不宣称成功。诊断 / 候选改造 / 不变量 / 验证 / 禁令见 offline-env.md「项目渲染脚本诊断与候选改造」。
 
 ## 路线边界
 
@@ -43,6 +43,8 @@ docx 用 `textutil -convert txt -output <tmp> <file.docx>`；md 直接读。定�
 ### 2. archify 出图
 
 按 archify SKILL.md 原生流程：选 type → 写 candidate.json（`meta.locale` 跟随材料语言）→ `finalize <type>` 过 validate/deliver/check/browser-check 四门。非零退出不是成功，按 archify 修复流程处理。
+
+**browser-check 门不在本 skill 闸门与看门狗覆盖范围内**：archify 的 `visual-check-browser.mjs` 用 `pathToFileURL(artifactPath)` 以本地文件协议直开产物（外部 skill 只读，**禁改**），不经 `loopback_serve` 回环供页、不查 `ARCHIFY_RENDER_APPROVED`。故跑 `finalize` 前须向用户显式说明该门会直开本地文件（即 `file_send_limit` 触发点）并取得授权，且整条 `finalize` 命令经 `dlp_watch.py --marker <交付目录名> -- ...` 执行以核查告警；未授权或未包裹时该门记**「未覆盖」**，不得宣称零告警。`type=explainer` 且未显式要求 browser-check 时 archify 不启浏览器（`finalize.mjs` 的 `needsBrowser = type !== 'explainer' || browserCheck`），可避开该触发点。
 
 **嵌入场景选型与预检先读 `references/archify-gate-fixes.md`**：优先 workflow/architecture；tree 在 3.2.0 下视口拉伸禁默认用于嵌入；dataflow 异常高画布回落 workflow；timeline 强制 ISO 日期=编造陷阱；return/error 边不写 route；col≤5、canvas≤1240 写 candidate 前预检。
 
@@ -90,7 +92,7 @@ python3 <skill-dir>/scripts/fidelity_check.py <old> <new> --href-multiset      #
 python3 <skill-dir>/scripts/fidelity_check.py <old> <母页> --family 子页... [--href-multiset]  # 拆分家族块级保真：HTMLParser 取 h2/href，按标题逐节多重集消费比对旧整页与家族并集（禁拿 stub 化母页整页对旧版）；节块延伸到下一 h2（不在壳层起点截断），template 不渲染（h2/a/id 全不计）、svg 渲染（a/id 照收但不计章节 h2）；零节判 FAIL、份数不守恒判 MISSING、重复节标题/重复节 id/未闭合 h2 恒列 INFO；exit 0 后每条 INFO 仍须逐条裁决
 python3 <skill-dir>/scripts/audit_iframe_overflow.py [页面...] [--require-pages] [--serve-root DIR]  # 既有页 iframe 溢出批量审计（建议值须按测高 .sh 复测定高）；交付必检带 --require-pages，缺页/glob 零匹配判 ERROR exit 1；页存在但无 iframe **仅 --require-pages 必检模式**记 [WARN] 并单列「待人工裁决 WARN: N」（不改 exit code，须逐条人工裁决），未声明必检时只打印「无 iframe」不计数；回环供页 + 闸门，须用户设 ARCHIFY_RENDER_APPROVED=1 并经 dlp_watch.py 执行；供页根缺省按页内 ../ 上扩，嵌套 iframe 内部的 ../ 须 --serve-root DIR 显式指定
 python3 <skill-dir>/scripts/measure_shell_bottoms.py <root> [--offline --baseline <json>]  # 整页 bottom / 离线比对；回环供页 + 闸门，须用户设 ARCHIFY_RENDER_APPROVED=1 并经 dlp_watch.py 执行（基线与离线两遍同口径）
-python3 <skill-dir>/scripts/dlp_watch.py [--marker 路径片段]... -- <渲染命令...>  # 零信任看门狗：跑前快照两份客户端日志→跑后比对新增→按路径归因（排除用户自己 Chrome 的背景噪声）→命中即打印证据 exit 1 停批；日志不可读拒绝渲染；轮转（inode 变更）/原地重写致增量无法完整核验时同样 exit 1（即使尾部零告警）；ES 多行 JSON 先聚事件块再归一 \/ 斜杠匹配路径，--marker 禁空串；不自行授予闸门 env；--selfcheck 单测过滤与归因；日志路径可用 ZT_ES_LOG/ZT_ZS_LOG 覆盖
+python3 <skill-dir>/scripts/dlp_watch.py [--marker 路径片段]... -- <渲染命令...>  # 零信任看门狗：跑前快照两份客户端日志→跑后比对新增→按路径归因（排除用户自己 Chrome 的背景噪声）→命中即打印证据 exit 1 停批；日志不可读拒绝渲染；轮转（inode 变更）/原地重写/末行原地重写/事件块超长截断致增量无法完整核验时同样 exit 1（即使尾部零告警）；ES 多行 JSON 先聚事件块再归一 \/ 斜杠匹配路径，基线末行是事件头时保留头作块上下文（否则跨基线告警漏检）；缺省归因标记 _probe-（探针副本）+ _chrome-（渲染 profile）始终生效，--marker 只追加范围禁空串，故批次必须串行；不自行授予闸门 env；--selfcheck 仅在 -- 之前生效（-- 之后同名参数属子命令原样透传）；日志路径可用 ZT_ES_LOG/ZT_ZS_LOG 覆盖
 python3 <skill-dir>/scripts/family_review_checks.py <root> --pages 母页 子页... --expect expect.json [--no-inbound]  # 拆分家族独立复核；必检 SKIP（缺 expect/expect 读取解析失败/每页 ids/每子页 content_sections/每页 fig+artifact+doclist_count/章节覆盖遗漏/字段类型非法/na 非字典/缺 body 边界/缺导航/缺入链且未声明 --no-inbound）exit 1；不适用项须在该页 na 字典写非空理由，缺期望值又缺理由不得静默判 N/A；节/锚点/id/href/iframe 复用 fidelity_check 同一解析器（注释内整节与 data-id 不冒充存在，svg 渲染 a/id 照收但不计章节 h2，章节覆盖认全部 h2 id 不限 sNN）；节内容启发式与全页 table/pre 分布再剥 template/svg 不渲染子树（防 template 内 table/长文本冒充真实节内容判 PASS）；secret 命中只输出数量与行号，log() 出口统一脱敏，stdout 与 --out 禁出现令牌原文
 python3 <skill-dir>/scripts/selfcheck.py   # 上述脚本口径回归自检（正反例断言退出码与报告内容，用例数见脚本输出）；改脚本后必跑
 ```

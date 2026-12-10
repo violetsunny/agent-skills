@@ -37,7 +37,7 @@
 
 ## sequence 类 harness 测高
 
-角点采样对 100vh 居中产物在任何窗口高都报触底，无干净不动点。改父页 harness：iframe 加载产物 + `getBoundingClientRect` 读 SVGH 与 scrollHeight，Chrome 加 `--virtual-time-budget=4000 --dump-dom`，**经 `loopback_serve` 回环 HTTP 同源供页**（harness 副本写产物同目录、iframe src 用相对名 → 同源直读 `contentDocument`，**禁跨源本地读 flag、禁直开本地文件**，见 offline-env.md）；iframe 定高取 scrollHeight，接受内部滚动（固有行为，非缺陷）。整批经 `dlp_watch.py` 执行，闸门 `ARCHIFY_RENDER_APPROVED=1` 须用户显式设置。
+角点采样对 100vh 居中产物在任何窗口高都报触底，无干净不动点。改父页 harness：iframe 加载产物 + `getBoundingClientRect` 读 SVGH 与 scrollHeight，Chrome 加 `--virtual-time-budget=4000 --dump-dom`，**经 `loopback_serve` 回环 HTTP 同源供页**（harness 副本由 `probe_copy` 写**独立临时目录**、经 `/__probe__/` 前缀同源供给，iframe src 用 `rel_src` 的根相对 URL → 同源直读 `contentDocument`；**不落交付目录**——固定名会覆盖并删除同名用户文件、只读交付目录写入即失败、且污染扫描发现契约；**禁跨源本地读 flag、禁直开本地文件**，见 offline-env.md）；iframe 定高取 scrollHeight，接受内部滚动（固有行为，非缺陷）。整批经 `dlp_watch.py` 执行，闸门 `ARCHIFY_RENDER_APPROVED=1` 须用户显式设置。
 
 ## 版本注意
 

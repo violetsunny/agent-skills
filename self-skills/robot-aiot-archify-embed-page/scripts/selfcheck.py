@@ -61,10 +61,15 @@
     看门狗增量过滤四分支（基线/轮转/无基线/不可读）、按路径归因排除背景噪声、
     日志不可读拒绝渲染、命中可归因告警 exit 1 停批并打印证据、零命中放行并透传子进程
     exit code、**不自行授予闸门 env**。
-    供页与归因的静默判过反例：日志轮转后行数变多 / 原地重写（行数不减）均须失败退出，
-    不得按行数切片漏检；多行 JSON 审计事件按块聚合（路径在后续行）、JSON 转义斜杠归一
-    （含 / 的 --marker 可归因）、空 --marker 拒绝；probe_copy 不覆盖不删除同名用户文件、
-    交付目录零残留、只读交付目录仍可探针供页；serve_root_for 覆盖 ../ 上级引用；
+    供页与归因的静默判过反例：日志轮转后行数变多 / 原地重写（行数不减）/ 末行原地重写
+    均须失败退出，不得按行数切片漏检；多行 JSON 审计事件按块聚合（路径在后续行）、
+    跨基线事件（基线末行是事件头、路径行跑后追加）不得整块丢弃、事件块超长截断须显式
+    告知；JSON 转义斜杠归一（含 / 的 --marker 可归因）、空 --marker 拒绝、缺省归因覆盖
+    项目渲染 profile 前缀 _chrome-、--selfcheck 不得截获 -- 之后的子命令参数；
+    probe_copy 不覆盖不删除同名用户文件、
+    交付目录零残留、只读交付目录仍可探针供页；serve_root_for 覆盖 ../ 上级引用、
+    识别非前缀 ../（assets/../../x）与百分号编码（%2e%2e）及裸 ..、扩根有上界且拒绝
+    文件系统根（超限显式报错，bottoms 干净拦停 exit 94 不抛 traceback）；
     特殊文件名（# ? 空格 引号）URL 编码后真实可达、iframe src 根相对且编码转义；
     回环服务禁目录列表与符号链接越界；三入口实际接上供页根解析与探针前缀 URL。
     受控 Chrome 实证不在本自检内（须用户授权，见交付报告）。
@@ -2691,6 +2696,26 @@ def _(root):
     assert W.new_events(fake, None)[1] == "日志不可读"
 
 
+@case("zerotrust: 看门狗跨基线多行事件不得漏检（基线末行是事件头，路径行跑后追加）")
+def _(root):
+    import dlp_watch as W
+
+    head = "[2026-12-10 10:16:37.000] [info] file send audit info:{"
+    before = ["[b0] pad", head]
+    after = before + ['  "file" : "\\/repo\\/_probe-span-1.html",', "}"]
+    got, note = W.new_events(before, after)
+    assert not note, note
+    assert W.attributed(got, ["_probe-"]), f"跨基线事件被整块丢弃: {got!r}"
+
+
+@case("zerotrust: 看门狗末行原地重写须显式告知（同行容让不得掩盖重写）")
+def _(root):
+    import dlp_watch as W
+
+    got, note = W.new_events(["safe"], ["ordinary"])
+    assert note and "重写" in note, (got, note)
+
+
 @case("zerotrust: 看门狗按路径归因，排除他人探针与背景噪声")
 def _(root):
     import dlp_watch as W
@@ -2862,6 +2887,39 @@ def _(root):
     )
 
 
+@case("zerotrust: 看门狗跨基线事件须停批（基线含事件头，路径行跑后追加）")
+def _(root):
+    (root / "es.log").write_text(
+        "[b0] pad\n[2026-12-10 10:16:37.000] [info] file send audit info:{\n",
+        encoding="utf-8",
+    )
+    tail = '  "file" : "\\/repo\\/_probe-span-1.html"\n}\n'
+    child = (
+        "import os,pathlib;"
+        "p=pathlib.Path(os.environ['ZT_ES_LOG']);"
+        f"p.write_text(p.read_text()+{tail!r})"
+    )
+    zt_run(
+        root,
+        child,
+        code=1,
+        contains=["STOP", "_probe-span-1.html"],
+        absent=["前提满足"],
+    )
+
+
+@case("zerotrust: 看门狗事件块超长截断须显式告知（不得静默判过）")
+def _(root):
+    import dlp_watch as W
+
+    lines = ["[2026-12-10 10:16:37.000] [info] file send audit info:{"]
+    lines += [f'  "pad{i}" : 0,' for i in range(W.BLOCK_MAX_LINES + 5)]
+    lines += ['  "file" : "\\/repo\\/_probe-long-1.html"', "}"]
+    for before in ([], None):
+        got, note = W.new_events(before, lines)
+        assert note and "截断" in note, (before, got, note)
+
+
 @case("zerotrust: 看门狗归一 JSON 转义斜杠（含 / 的 --marker 可归因）")
 def _(root):
     block = (
@@ -2886,6 +2944,50 @@ def _(root):
 @case("zerotrust: 看门狗拒绝空 --marker（空串匹配一切会把背景噪声全归因本批）")
 def _(root):
     zt_run(root, "pass", opts=["--marker", ""], code=2, contains=["不得为空"])
+
+
+@case("zerotrust: 看门狗 --selfcheck 仅作用于自身选项（不得截获子命令参数）")
+def _(root):
+    r = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPTS / "dlp_watch.py"),
+            "--",
+            sys.executable,
+            "-c",
+            "import sys;print('CHILD-RAN');sys.exit(7)",
+            "--selfcheck",
+        ],
+        capture_output=True,
+        text=True,
+        env=zt_env(root),
+    )
+    out = r.stdout + r.stderr
+    assert r.returncode == 7, f"子命令被自检截获或未执行: exit={r.returncode}\n{out}"
+    assert "CHILD-RAN" in out, out
+
+
+@case("zerotrust: 看门狗缺省归因覆盖项目渲染 profile（_chrome- 前缀）")
+def _(root):
+    import dlp_watch as W
+
+    assert "_chrome-" in W.DEFAULT_MARKERS, W.DEFAULT_MARKERS
+    block = (
+        "[2026-12-10 10:16:37.000] [info] file send audit info:{\n"
+        '  "file" : "\\/Users\\/x\\/AIOTK\\/validation\\/_chrome-oxf3enuh\\/GPUCache\\/index"\n}\n'
+    )
+    child = (
+        "import os,pathlib;"
+        "p=pathlib.Path(os.environ['ZT_ES_LOG']);"
+        f"p.write_text(p.read_text()+{block!r})"
+    )
+    zt_run(
+        root,
+        child,
+        code=1,
+        contains=["STOP", "_chrome-oxf3enuh"],
+        absent=["前提满足"],
+    )
 
 
 @case("zerotrust: probe_copy 不覆盖不删除用户文件，交付目录零残留")
@@ -2941,6 +3043,81 @@ def _(root):
             assert r.read().decode() == "<p>ART</p>"
         with urllib.request.urlopen(L.page_url(port, "sub/shell.html"), timeout=5) as r:
             assert "../artifact.html" in r.read().decode()
+
+
+@case("zerotrust: 供页根扩根有上界且拒绝文件系统根（超限须显式报错）")
+def _(root):
+    import loopback_serve as L
+
+    deep = root
+    for i in range(12):
+        deep = deep / f"d{i}"
+    deep.mkdir(parents=True)
+    page = deep / "shell.html"
+    page.write_text(
+        '<iframe src="' + "../" * 12 + 'x.html"></iframe>', encoding="utf-8"
+    )
+    try:
+        L.serve_root_for(page)
+    except RuntimeError as e:
+        assert "serve-root" in str(e), e
+    else:
+        raise AssertionError("超上界扩根未报错")
+    with tempfile.TemporaryDirectory(prefix="zt-root-", dir="/tmp") as td:
+        shallow = Path(td) / "shell.html"
+        shallow.write_text(
+            '<iframe src="' + "../" * 8 + 'x.html"></iframe>', encoding="utf-8"
+        )
+        try:
+            L.serve_root_for(shallow)
+        except RuntimeError as e:
+            assert "文件系统根" in str(e), e
+        else:
+            raise AssertionError("扩到文件系统根未报错")
+
+
+@case("zerotrust: 供页根超上界时 bottoms 干净拦停 exit 94（不抛 traceback）")
+def _(root):
+    deep = root
+    for i in range(12):
+        deep = deep / f"d{i}"
+    deep.mkdir(parents=True)
+    (deep / "p.html").write_text(
+        '<iframe src="' + "../" * 12 + 'x.html"></iframe>', encoding="utf-8"
+    )
+    env = dict(os.environ)
+    env.pop(APPROVAL_ENV, None)
+    r = subprocess.run(
+        [sys.executable, str(SCRIPTS / "measure_shell_bottoms.py"), str(deep)],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    out = r.stdout + r.stderr
+    assert r.returncode == 94, (r.returncode, out)
+    assert "超上界" in out and "Traceback" not in out, out
+
+
+@case("zerotrust: 供页根识别非前缀 ../ 与百分号编码（否则资源 404 静默判过）")
+def _(root):
+    import urllib.request
+
+    import loopback_serve as L
+
+    (root / "artifact.html").write_text("<p>ART</p>", encoding="utf-8")
+    sub = root / "sub"
+    sub.mkdir()
+    shell = sub / "shell.html"
+    for src in ("assets/../../artifact.html", "%2e%2e/artifact.html", ".."):
+        shell.write_text(f'<iframe src="{src}"></iframe>', encoding="utf-8")
+        got = L.serve_root_for(shell)
+        assert got == root.resolve(), (src, got)
+    shell.write_text(
+        '<iframe src="assets/../../artifact.html"></iframe>', encoding="utf-8"
+    )
+    with L.local_server(L.serve_root_for(shell)) as port:
+        with urllib.request.urlopen(L.page_url(port, "artifact.html"), timeout=5) as r:
+            assert r.read().decode() == "<p>ART</p>"
 
 
 @case("zerotrust: 特殊文件名 URL 编码后真实可达（# ? 空格 引号）")

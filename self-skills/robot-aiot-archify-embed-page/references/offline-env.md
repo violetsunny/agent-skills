@@ -17,17 +17,17 @@
 
 **修复 = 回环 HTTP 供页**（`scripts/loopback_serve.py`，三个渲染脚本共用，禁各自复制）：页面与 iframe 资源由仅绑定 `127.0.0.1` 的一次性静态服务（随机端口）经 HTTP 供给，Chrome 不再打开本地文件；文件读取发生在 python 进程，客户端对进程文件访问的可见性不变，**监控不被关闭、不被致盲**。wrapper 与 artifact 同源 → `contentDocument` 直读，**不再需要跨源本地读 flag**。外部出站仍代理黑洞封死。bypass 缺省 `<-loopback>`（连回环也走黑洞）。旧「只列本次端口」写法会替换掉该 token、恢复 Chromium **隐式回环例外**——放行全部回环地址（比必要更宽），**已废弃**。`<-loopback>;<addr>` 组合写法**已于 2026-12-10 受控实测确认可真正窄化**：本次端口可达、**另一个回环端口被黑洞吞掉**、外部出站仍封死（`fetch(mode:'no-cors')` 三目标判据，非目视），原「改错会吞掉自己供页端口」的担忧**已证伪**。**代码已按此收紧**（`chrome_args` 内统一输出 `<-loopback>;<本次端口>`，三个调用方仍只传 `bypass=f"127.0.0.1:{port}"`，selfcheck 用例 + 变异 ZT-2/ZT-30 锁定）；缺省 `<-loopback>`（不传 bypass）实测连自己的供页端口也加载不到（`--dump-dom` 空输出），故回环供页必须传 bypass。
 
-供页根由 `serve_root_for(page)` 解析：按页面自身 `src`/`href` 里 `../` 的最大层数向上扩，覆盖上级目录资源（assets/字体/嵌套 iframe），否则回环供页返回 404 错误文档而浏览器视其为正常页 → 静默判过。**嵌套 iframe 内部**的 `../` 不在扫描范围，须用 `audit_iframe_overflow.py --serve-root DIR` 显式指定。探针副本（`_probe-*` 前缀）由 `probe_copy` 写**独立临时目录**（`mkstemp` O_EXCL 随机名），经同一服务的 `/__probe__/` 前缀同源供给，用后即删——**不落交付目录**：固定名 `_probe-*-<pid>.html` 会覆盖并删除同名用户文件（数据丢失），交付目录只读时写入即失败，且副本会污染扫描发现契约。iframe src 用 `rel_src` 给出的**根相对 URL**（URL 编码 + HTML 转义），资源仍按 artifact 自身 URL 解析，故副本与 artifact 不同目录不再断裂相对资源。`rel_src` **两侧都 resolve**：`serve_root_for` 返回已 resolve 的根，而 `.sh` 入口用 `abspath`（不解析符号链接），macOS `/tmp`→`/private/tmp` 下跨命名空间算 relpath 会产出 `../../../../tmp/...`，浏览器归一后 404 错误文档被当正常页 → 测高/审计静默判过（2026-12-10 实测抓到并修复，selfcheck 符号链接用例 + 变异 ZT-29 锁定）。服务**禁目录列表、禁符号链接越界**（供页根可能是交付根甚至其上级）。**禁把待渲染文件搬进 Chrome profile 目录来规避审计。**
+供页根由 `serve_root_for(page)` 解析：按页面自身 `src`/`href` 里 `../` 的最大层数向上扩，覆盖上级目录资源（assets/字体/嵌套 iframe），否则回环供页返回 404 错误文档而浏览器视其为正常页 → 静默判过。路径先**百分号解码 + `posixpath` 归一**再数层，故 `assets/../../x`、`%2e%2e/x`、裸 `..` 同样计入（只认 `../` 前缀会漏扩根 → 资源 404 静默判过）。扩根**有上界（`MAX_UP=8`）且拒绝扩到文件系统根**：两者都会把整盘文件经回环暴露给任意本机进程，超限一律显式报错（三入口干净 exit 94，不抛 traceback），**不静默截断层数**（截断同样造成 404 静默判过），须改用 `--serve-root` 指定共同父目录。**嵌套 iframe 内部**的 `../` 不在扫描范围，须用 `audit_iframe_overflow.py --serve-root DIR` 显式指定。探针副本（`_probe-*` 前缀）由 `probe_copy` 写**独立临时目录**（`mkstemp` O_EXCL 随机名），经同一服务的 `/__probe__/` 前缀同源供给，用后即删——**不落交付目录**：固定名 `_probe-*-<pid>.html` 会覆盖并删除同名用户文件（数据丢失），交付目录只读时写入即失败，且副本会污染扫描发现契约。iframe src 用 `rel_src` 给出的**根相对 URL**（URL 编码 + HTML 转义），资源仍按 artifact 自身 URL 解析，故副本与 artifact 不同目录不再断裂相对资源。`rel_src` **两侧都 resolve**：`serve_root_for` 返回已 resolve 的根，而 `.sh` 入口用 `abspath`（不解析符号链接），macOS `/tmp`→`/private/tmp` 下跨命名空间算 relpath 会产出 `../../../../tmp/...`，浏览器归一后 404 错误文档被当正常页 → 测高/审计静默判过（2026-12-10 实测抓到并修复，selfcheck 符号链接用例 + 变异 ZT-29 锁定）。服务**禁目录列表、禁符号链接越界**（供页根可能是交付根甚至其上级）。**禁把待渲染文件搬进 Chrome profile 目录来规避审计。**
 
 **Chrome profile 目录禁落仓库/交付目录内（2026-12-09 18:08 起日志实证）**：`--user-data-dir` 指向受监控源码目录时，Chrome 打开**自己的 profile 内部文件**（`Variations`、`Default/shared_proto_db/CURRENT`、`MANIFEST-000001`、`Session Storage`、`GPUCache/data_0`）同样被判 `file_send_limit`——实测 `/Users/kangll13/aiot/AIOTK/validation/_chrome-uke_ovpj/` 产生 371 行命中、18 点后 127 个审计块，而同一时段经回环供页的手册内容 **0 内容审计**。即回环供页只消除「打开待渲染内容」这一触发点，**不覆盖落在受监控目录内的 Chrome profile I/O**。**2026-12-10 10:16–10:19 复现（第二样本）**：项目渲染脚本把 profile 建在 `validation/_chrome-*` 内，~3 分钟会话产生 **117 个审计块，117/117 全是该 profile 内部文件**（GPUCache/Variations/History/各 LevelDB CURRENT+MANIFEST/Favicons/Local State），**内容文件 0**——再次确证触发点是 profile 落受监控源码树、与渲染内容无关，且**较长会话同样触发**（非仅短渲染）。
 
 **触发是路径依赖，不是 profile I/O 本身（2026-12-10 对照实测）**：同一回环供页 fixture，唯一变量为是否设 `--user-data-dir`——默认 profile 与**仓库外**临时 profile（`/tmp/zt-verify3-*/t2profile`）两遍 **ES 新增均 0 行、0 审计块、0 profile 关键字命中**。故 18:08 事件的成因是 profile **落在受监控源码目录内**（`AIOTK/validation/`），而非「Chrome 读写自身 profile」这一动作普遍触发。**单样本边界**：新建 profile、单次短渲染，不外推为「仓库外 profile 长会话/多页批量必不触发」（18:08 那批是 127 块的较长会话）。
 
-三个渲染脚本均**不设 `--user-data-dir`**（用默认 profile，实测增量 0），此设计由 selfcheck 静态守卫锁定；**禁把 profile 指向仓库/交付目录内**这条禁令不变。改为仓库外独立临时 profile 已有单样本零审计证据，但是否切换须用户裁决 + 安全团队裁定，未裁决禁改。看门狗 `--marker _chrome-` 命中属**按设计正确捕获**，不得放宽。
+三个渲染脚本均**不设 `--user-data-dir`**（用默认 profile，实测增量 0），此设计由 selfcheck 静态守卫锁定；**禁把 profile 指向仓库/交付目录内**这条禁令不变。改为仓库外独立临时 profile 已有单样本零审计证据，但是否切换须用户裁决 + 安全团队裁定，未裁决禁改。看门狗缺省归因标记**已含 `_chrome-`**（渲染脚本一次性 profile 前缀），命中属**按设计正确捕获**，不得放宽或删除。
 
 **证据边界**：样本级实证（受控合成样本 + 全站审计 + 多轮重复零可归因告警、几何等价），**不外推**为「所有文件所有场景必不触发」；也不能断言文件正文未外传（历史报告含截图引用）。管控意图争点须**安全团队裁定**，不由 agent 判定；若判属规避须停止渲染。
 
-**工作前提（用户裁定）**：渲染不得触发零信任告警。批次一律经 `scripts/dlp_watch.py` 执行——跑前快照两份日志 → 跑后比对新增 → 按路径归因（排除用户自己 Chrome 的背景噪声）→ 命中即打印证据 exit 1 停批，后续批次不得继续；**日志不可读时拒绝渲染**，不静默放行。**增量无法完整核验时同样 exit 1**：轮转（inode 变更，新文件行数可能反而变多）或原地重写（旧内容非新内容前缀）都不得按行数切片判过，即使尾部扫描零告警也不得宣称前提满足。真实 ES 日志的 `file send audit info` 是**多行 JSON**、路径在二十余行后的 `"file"` 字段且斜杠转义为 `\/`，故先聚成**事件块**再归一斜杠匹配——先按关键字筛行会把路径行丢掉，告警不可归因即静默判过。`--marker` **不得为空串**（空串匹配一切，会把背景噪声全归因本批）。ZS 的 `reportFileSend` 行不含路径也无 request ID，**不可归因**，只作背景计数。缺省 `_probe-` 标记无法区分**并发**的另一批次探针（本工作流批次串行、副本用后即删），并发跑批须用 `--marker` 指定本批唯一目录。
+**工作前提（用户裁定）**：渲染不得触发零信任告警。批次一律经 `scripts/dlp_watch.py` 执行——跑前快照两份日志 → 跑后比对新增 → 按路径归因（排除用户自己 Chrome 的背景噪声）→ 命中即打印证据 exit 1 停批，后续批次不得继续；**日志不可读时拒绝渲染**，不静默放行。**增量无法完整核验时同样 exit 1**：轮转（inode 变更，新文件行数可能反而变多）、原地重写（旧内容非新内容前缀）、**末行原地重写**（新内容对应行不以基线末行为前缀，即非追加完成）、**事件块超长截断**（`BLOCK_MAX_LINES` 兜底可能把 `"file"` 路径行截掉）都不得按行数切片判过，即使尾部扫描零告警也不得宣称前提满足。基线末行正是多行事件头（以 `{` 收尾）且后续行已追加时，须**保留事件头作块上下文**——整行排除会把路径行连同事件头一起丢掉，跨基线告警漏检。真实 ES 日志的 `file send audit info` 是**多行 JSON**、路径在二十余行后的 `"file"` 字段且斜杠转义为 `\/`，故先聚成**事件块**再归一斜杠匹配——先按关键字筛行会把路径行丢掉，告警不可归因即静默判过。`--marker` **不得为空串**（空串匹配一切，会把背景噪声全归因本批）。`--selfcheck` 只在 `--` **之前**生效，`--` 之后的同名参数属子命令、原样透传（否则子命令被自检截获、渲染根本没跑却 exit 0）。ZS 的 `reportFileSend` 行不含路径也无 request ID，**不可归因**，只作背景计数。缺省标记 `_probe-`（探针副本）与 `_chrome-`（渲染 profile）**始终生效**，`--marker` 只**追加**归因范围、不能把其他批次排除出去，故**批次必须串行**（本工作流即串行、副本用后即删）；并发跑批会把另一批的 `_probe-`/`_chrome-` 告警误归因本批而停批。
 
 **渲染闸门**：须用户显式设 `ARCHIFY_RENDER_APPROVED=1`，未设则三个脚本拒绝渲染（CLI 均 exit 94；两个 .py 内部抛 RuntimeError，在渲染调用点捕获后干净退出，不抛 traceback）。agent 不得自行设置；`dlp_watch.py` 也不自行授予，只透传已有环境。闸门是互锁，不是解决方案。
 
@@ -42,24 +42,24 @@ ARCHIFY_RENDER_APPROVED=1 python3 <skill-dir>/scripts/dlp_watch.py \
 2. headless 验证不加断网参数时，Chrome 后台联网（组件更新/Safe Browsing/DNS 预取/遥测）产生真实外联信号；批量自动化短时间访问多文件更像异常外发模式。
 3. 被告警点名的文件未必是外联源——先区分自动加载型与文本型 URL 再定位。
 
-## 项目渲染脚本合规改造（用本 skill 渲染项目页时）
+## 项目渲染脚本诊断与候选改造（用本 skill 渲染项目页时）
 
-本 skill 自有渲染链（`loopback_serve.py` + 三个渲染脚本）已合规：回环供页、不设 `--user-data-dir`（默认 profile）、bypass 收窄、经 `dlp_watch.py`。**项目自有渲染脚本**（非本 skill 链）常把 Chrome profile 建在受监控源码树内 → 触发自身 profile I/O 审计（上文 18:08 与 2026-12-10 117 块实证）。用本 skill 渲染项目页前，先核查并按下述改造项目渲染脚本，再渲染。
+本 skill 自有渲染链（`loopback_serve.py` + 三个渲染脚本）已按上述实测修复：回环供页、不设 `--user-data-dir`（默认 profile）、bypass 收窄、经 `dlp_watch.py`。**项目自有渲染脚本**（非本 skill 链）常把 Chrome profile 建在受监控源码树内 → 触发自身 profile I/O 审计（上文 18:08 与 2026-12-10 117 块实证）。用本 skill 渲染项目页前，先**只读诊断**项目渲染脚本，把诊断结论与下述候选改造方案交**用户裁决**；**获授权后**才动手改造，改后实跑验证。未授权禁改项目脚本——与上文「是否切换 profile 须用户裁决 + 安全团队裁定，未裁决禁改」同一口径。
 
 **诊断（只读）**：grep 项目渲染脚本的 profile 创建点与 Chrome 参数——`TemporaryDirectory(...dir=...)`、`mkdtemp(dir=...)`、`--user-data-dir=`、`isolated_profile` 类 helper。若 profile 目录落在**项目源码树或交付目录内**（如 `<repo>/validation/_chrome-*`）→ 非合规，须改造。同时核查：是否回环供页（禁 `file://` 直开）、bypass 是否宽放行、是否经看门狗。
 
-**改造模式（保留隔离，最小改动）**：把 profile 建到**系统临时目录**（受监控源码树外），保留 `TemporaryDirectory` 上下文自动清理（无 git 残留、不散落）：
+**候选改造模式（须用户授权后动手；保留隔离，最小改动）**：把 profile 建到**系统临时目录**（受监控源码树外），保留 `TemporaryDirectory` 上下文自动清理（无 git 残留、不散落）：
 
 ```python
-# 非合规：profile 落受监控源码树
+# 触发点：profile 落受监控源码树
 with tempfile.TemporaryDirectory(prefix="_chrome-", dir=str(REPO / "validation")) as td:
     ...
-# 合规：系统临时目录，自动清理不变
+# 候选改造：系统临时目录，自动清理不变
 with tempfile.TemporaryDirectory(prefix="_chrome-", dir=tempfile.gettempdir()) as td:
     ...
 ```
 
-或去掉 `--user-data-dir` 用默认 profile（本 skill 现设计，默认 profile 在 `~/Library/Application Support/Google/Chrome`，源码树外）。两者均把浏览器自身临时缓存移出受监控源码树——**这是卫生整改，不是规避**：交付内容仍经回环 HTTP 供页、由 python 进程读取、客户端对进程文件访问的可见性不变，监控不被关闭、不被致盲。
+或去掉 `--user-data-dir` 用默认 profile（本 skill 现设计，默认 profile 在 `~/Library/Application Support/Google/Chrome`，源码树外）。两者均把浏览器自身临时缓存移出受监控源码树，且交付内容仍经回环 HTTP 供页、由 python 进程读取、客户端对进程文件访问的可见性不变，监控不被关闭、不被致盲。**是否属规避不由 agent 判定**：管控意图争点须安全团队裁定（见上文证据边界），裁定前不得宣称「合规」「已消除告警」，只能陈述实测到的零可归因新增及其样本边界。
 
 **不变量（改造后仍须满足）**：① 交付内容回环供页，Chrome 不打开本地文件；② bypass 收窄 `<-loopback>;<本次端口>`（禁宽放行）；③ 批次经 `dlp_watch.py` fail-visible，闸门 `ARCHIFY_RENDER_APPROVED=1` 须用户显式设置；④ 探针副本写独立临时目录、用后即删，不落交付目录。
 

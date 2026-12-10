@@ -9,17 +9,21 @@
     python3 dlp_watch.py [--marker 路径片段 ...] -- <渲染命令...>
     python3 dlp_watch.py --selfcheck
 
+`--selfcheck` 只在 `--` **之前**生效；`--` 之后的同名参数属子命令，原样透传。
+
 闸门：本脚本**不自行授予**渲染授权。须用户显式设 ARCHIFY_RENDER_APPROVED=1
 （loopback_serve.require_approval 强制），本脚本只把已有环境透传给子进程。
 
 归因：用户自己的 Chrome 也在跑，会持续产生同类审计；不按路径归因就会把背景噪声
-误判成我们的渲染触发。缺省标记 `_probe-`（本 skill 探针副本前缀），交付目录名等
-须用 --marker 显式追加（**不得为空串**，空串匹配一切）。真实 ES 日志的
+误判成我们的渲染触发。缺省标记 `_probe-`（本 skill 探针副本前缀）与 `_chrome-`
+（渲染脚本一次性 profile 前缀；2026-12-10 实证 117 条告警全落该目录、内容文件 0），
+交付目录名等须用 --marker 显式追加（**不得为空串**，空串匹配一切）。真实 ES 日志的
 `file send audit info` 是多行 JSON、路径在后续行且斜杠被转义为 `\\/`，故先聚成
 事件块再归一斜杠匹配，不能先按关键字筛行。ZS 的 reportFileSend 行不含路径也无
 request ID，**不可归因**，只作背景计数列出，不参与判定。
-边界：缺省 `_probe-` 标记无法区分**并发**的另一批次探针（本工作流批次串行，
-且副本用后即删）；并发跑批须用 --marker 显式指定本批唯一目录。
+边界：缺省标记始终生效，--marker 只**追加**归因范围、不能把其他批次排除出去，
+故**批次必须串行**（本工作流即串行，副本用后即删）；并发跑批会把另一批的
+`_probe-`/`_chrome-` 告警误归因本批而停批。
 
 日志路径可用 ZT_ES_LOG / ZT_ZS_LOG 覆盖（公司环境缺省值见 env-config.md 读取类）。
 证据边界：零可归因新增只证明「本批未观察到」，不外推为所有文件所有场景必不触发。
@@ -44,11 +48,12 @@ ZS_LOG = Path(
     )
 )
 KEYS = ("open file:", "file send audit info", "reportFileSend")
-DEFAULT_MARKERS = ("_probe-",)
+DEFAULT_MARKERS = ("_probe-", "_chrome-")
 TAIL_SCAN_LINES = 3000
 EVIDENCE_MAX = 20
 EVIDENCE_CHARS = 200
 BLOCK_MAX_LINES = 200
+TRUNC_SENTINEL = "__dlp_watch_truncated__"
 RECORD_START = re.compile(r"^(?:\[\d{4}-|\d{4}-\d{2}-\d{2}T)")
 
 
@@ -66,38 +71,60 @@ def log_ident(p):
     return (st.st_dev, st.st_ino)
 
 
+def _join(cur):
+    """收块；达 BLOCK_MAX_LINES 兜底截断时留标记，供 new_events 判为无法核验。
+
+    截断块可能把 `"file"` 路径行截掉 → 告警不可归因 → 静默判过，故不得无声截断。
+    """
+    if len(cur) >= BLOCK_MAX_LINES:
+        cur = cur + [TRUNC_SENTINEL]
+    return "\n".join(cur)
+
+
 def event_blocks(lines):
     """把命中关键字的行连同后续行聚成**事件块**，再交给归因。
 
     真实 ES 日志的 `file send audit info` 是多行 JSON：关键字行本身不含路径，
     `"file" : "..."` 在二十余行之后。先按关键字筛行会把路径行丢掉 → 告警不可归因
     → 静默判过。块止于下一条时间戳记录（ES `[YYYY-`、ZS `YYYY-MM-DDT`）或 JSON
-    最外层收尾 `}`（顶格，内层缩进的 `}` 不算），并以 BLOCK_MAX_LINES 兜底。
+    最外层收尾 `}`（顶格，内层缩进的 `}` 不算），并以 BLOCK_MAX_LINES 兜底截断
+    （截断留 TRUNC_SENTINEL，由 new_events 显式告知，不静默判过）。
     """
     blocks, cur = [], []
     for x in lines:
         if any(k in x for k in KEYS):
             if cur:
-                blocks.append("\n".join(cur))
+                blocks.append(_join(cur))
             cur = [x]
             continue
         if not cur:
             continue
         if RECORD_START.match(x) or len(cur) >= BLOCK_MAX_LINES:
-            blocks.append("\n".join(cur))
+            blocks.append(_join(cur))
             cur = []
             continue
         cur.append(x)
         if x.rstrip() == "}":
-            blocks.append("\n".join(cur))
+            blocks.append(_join(cur))
             cur = []
     if cur:
-        blocks.append("\n".join(cur))
+        blocks.append(_join(cur))
     return blocks
 
 
 def _tail(lines):
     return event_blocks(lines[-TAIL_SCAN_LINES:])
+
+
+def _trunc_note(blocks):
+    if any(TRUNC_SENTINEL in b for b in blocks):
+        return "事件块超长截断，无法完整核验增量"
+    return ""
+
+
+def _tail_checked(lines, note):
+    blocks = _tail(lines)
+    return blocks, _trunc_note(blocks) or note
 
 
 def new_events(before, after, ident_before=None, ident_after=None):
@@ -106,28 +133,39 @@ def new_events(before, after, ident_before=None, ident_after=None):
     轮转/重写**不能只凭行数**判定：轮转后新文件行数可能多于旧文件，按行数切片会
     跳过新文件开头的告警。故须核验 inode 未变且旧内容仍是新内容前缀；任一不成立
     即无法完整核验，退回尾部扫描并显式告知——调用方须失败退出，不得放行。
-    基线末行可能正被写入（半行），故前缀比对与增量起点都容让该行：完成后文本与
-    基线不同则计入增量，完全相同则排除，既不漏也不误报。
+    基线末行可能正被写入（半行）或正是多行事件的事件头：故前缀比对容让该行，但要求
+    新内容对应行以基线末行为前缀（追加完成语义），否则判为原地重写。末行未变时整行
+    排除，**除非**它是多行 JSON 事件头且后续行已追加——那须保留事件头作块上下文，
+    否则路径行连同事件头一起被丢，跨基线告警漏检。
     """
     if after is None:
         return [], "日志不可读"
     if before is None:
-        return _tail(after), "无前置基线"
+        return _tail_checked(after, "无前置基线")
     if (
         ident_before is not None
         and ident_after is not None
         and ident_before != ident_after
     ):
-        return _tail(after), "日志已轮转（inode 变更），无法完整核验增量"
+        return _tail_checked(after, "日志已轮转（inode 变更），无法完整核验增量")
     if len(after) < len(before):
-        return _tail(after), "日志行数变短（疑似轮转），无法完整核验增量"
-    start = max(0, len(before) - 1)
-    if after[:start] != before[:start]:
-        return _tail(after), "日志已重写（旧内容非新内容前缀），无法完整核验增量"
-    inc = after[start:]
-    if before and inc and inc[0] == before[-1]:
+        return _tail_checked(after, "日志行数变短（疑似轮转），无法完整核验增量")
+    n = len(before)
+    if n == 0:
+        blocks = event_blocks(after)
+        return blocks, _trunc_note(blocks)
+    if after[: n - 1] != before[: n - 1]:
+        return _tail_checked(
+            after, "日志已重写（旧内容非新内容前缀），无法完整核验增量"
+        )
+    if not after[n - 1].startswith(before[-1]):
+        return _tail_checked(after, "日志已重写（末行非追加完成），无法完整核验增量")
+    inc = after[n - 1 :]
+    spans = len(inc) > 1 and before[-1].rstrip().endswith("{")
+    if inc[0] == before[-1] and not spans:
         inc = inc[1:]
-    return event_blocks(inc), ""
+    blocks = event_blocks(inc)
+    return blocks, _trunc_note(blocks)
 
 
 def _norm(s):
@@ -189,13 +227,29 @@ def _selfcheck():
     )
     if note or not attributed(got, ["_probe-"]):
         errs.append("基线半行被补全后漏检其中的告警")
+    head = "[b2] file send audit info:{"
+    got, note = new_events(
+        ["[b0] pad", head],
+        ["[b0] pad", head, '  "file" : "/x/_probe-span.html"', "}"],
+    )
+    if note or not attributed(got, ["_probe-"]):
+        errs.append("跨基线多行事件被整块丢弃（基线末行是事件头）")
+    if not new_events(["safe"], ["ordinary"])[1]:
+        errs.append("末行原地重写未判为无法核验")
+    long = [head] + [f"  pad{i}" for i in range(BLOCK_MAX_LINES + 5)]
+    long += ['  "file" : "/x/_probe-long.html"', "}"]
+    if "截断" not in new_events([], long)[1]:
+        errs.append("事件块超长截断未显式告知")
+    if "_chrome-" not in DEFAULT_MARKERS:
+        errs.append("缺省归因未覆盖项目渲染 profile 前缀 _chrome-")
     if errs:
         print("=== dlp_watch 自检失败 ===")
         for e in errs:
             print("  FAIL:", e)
         return 1
     print(
-        "=== dlp_watch 自检通过（增量过滤 4 分支 + 轮转/重写核验 + 多行块归因 + 路径归因）==="
+        "=== dlp_watch 自检通过（增量过滤 4 分支 + 轮转/重写/末行重写/截断核验 "
+        "+ 多行块与跨基线归因 + 路径归因）==="
     )
     return 0
 
@@ -203,13 +257,15 @@ def _selfcheck():
 def main():
     sys.stdout.reconfigure(line_buffering=True)
     argv = sys.argv[1:]
-    if "--selfcheck" in argv:
-        return _selfcheck()
     if "--" not in argv:
+        if "--selfcheck" in argv:
+            return _selfcheck()
         print(__doc__)
         return 2
     i = argv.index("--")
     opts, cmd = argv[:i], argv[i + 1 :]
+    if "--selfcheck" in opts:
+        return _selfcheck()
     markers = list(DEFAULT_MARKERS)
     for j, a in enumerate(opts):
         if a == "--marker":

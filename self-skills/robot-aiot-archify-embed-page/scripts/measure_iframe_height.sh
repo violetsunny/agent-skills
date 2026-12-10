@@ -47,13 +47,13 @@ from loopback_serve import (PROBE_PREFIX, chrome_args, local_server, page_url,
                             serve_root_for)
 
 src = os.path.abspath(os.environ["SRC"])
-root = str(serve_root_for(src))
 width = int(os.environ["WIDTH"]); maxh = int(os.environ["MAXH"])
 out = os.environ["OUT"]
 keep = not out.startswith("/tmp/measure_iframe_")
 
 try:
     require_approval()
+    root = str(serve_root_for(src))
 except RuntimeError as e:
     print(f"[FATAL] {e}", file=sys.stderr); sys.exit(94)
 

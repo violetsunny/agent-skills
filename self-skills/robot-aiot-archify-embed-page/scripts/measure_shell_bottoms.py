@@ -117,10 +117,14 @@ def main():
     results = {}
     failed, edge = [], []
     sroot = root
-    for page in pages:
-        r = serve_root_for(root / f"{page}.html")
-        if len(r.parts) < len(sroot.parts):
-            sroot = r
+    try:
+        for page in pages:
+            r = serve_root_for(root / f"{page}.html")
+            if len(r.parts) < len(sroot.parts):
+                sroot = r
+    except RuntimeError as e:
+        print(f"[ERROR] {e}")
+        return 94
     with local_server(sroot) as port:
         for page in pages:
             try:

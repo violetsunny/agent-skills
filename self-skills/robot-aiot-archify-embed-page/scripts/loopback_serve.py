@@ -30,6 +30,7 @@ import functools
 import html
 import http.server
 import os
+import posixpath
 import re
 import subprocess
 import tempfile
@@ -43,6 +44,7 @@ CHROME = os.environ.get(
 )
 APPROVAL_ENV = "ARCHIFY_RENDER_APPROVED"
 PROBE_PREFIX = "__probe__/"
+MAX_UP = 8
 
 OFFLINE = [
     "--proxy-server=127.0.0.1:1",
@@ -110,7 +112,11 @@ def serve_root_for(page):
     """供页根：须覆盖页面自身的 `../` 上级引用，否则回环供页返回 404 错误文档，
     浏览器视其为正常页 → 审计误判空页、测高误得错误页高度（静默判过）。
 
-    只按页面 src/href 里 `../` 的最大层数向上扩（有界，不会扩到文件系统根）。
+    只按页面 src/href 里 `../` 的最大层数向上扩，**有上界**（MAX_UP）且**拒绝扩到
+    文件系统根**——两者都会把整盘文件经回环暴露给任意本机进程。超限一律显式报错，
+    由调用方改用 --serve-root 指定共同父目录；不静默截断层数（截断会让资源 404
+    被当正常页）。路径先百分号解码 + posixpath 归一再数层，故 `assets/../../x`、
+    `%2e%2e/x`、裸 `..` 同样计入。
     边界：**嵌套 iframe 内部**的 `../` 不在扫描范围，需要时由调用方显式传更高层
     供页根（audit 的 --serve-root）。
     """
@@ -125,13 +131,29 @@ def serve_root_for(page):
         u = m.group(1)
         if "://" in u or u.startswith(("data:", "blob:", "about:", "#", "/")):
             continue
+        u = posixpath.normpath(
+            urllib.parse.unquote(u.split("#", 1)[0].split("?", 1)[0])
+        )
         n = 0
-        while u.startswith("../"):
-            u = u[3:]
+        for part in u.split("/"):
+            if part != "..":
+                break
             n += 1
         up = max(up, n)
+    if up > MAX_UP:
+        raise RuntimeError(
+            f"供页根需向上扩 {up} 层，超上界 {MAX_UP}：不得把整盘经回环暴露。"
+            "请改用 --serve-root 显式指定页面与资源的共同父目录。"
+        )
     for _ in range(up):
+        if root.parent == root:
+            break
         root = root.parent
+    if root == Path(root.anchor):
+        raise RuntimeError(
+            f"供页根扩到文件系统根（{root}）：不得把整盘经回环暴露。"
+            "请改用 --serve-root 显式指定页面与资源的共同父目录。"
+        )
     return root
 
 
