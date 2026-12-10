@@ -53,13 +53,21 @@
     必检下「页存在但无 iframe」的 WARN 分支须真实 Chrome，不在本自检内（见交付报告人工验证项）。
   零信任渲染前提（loopback_serve.py / dlp_watch.py / 三个渲染脚本）：源码不得含本地文件协议
     URL 与跨源本地读 flag（Chrome 打开本地文件即触发 file_send_limit，代理黑洞零效果）；
+    不得设 --user-data-dir（profile 落仓库/交付目录内时 Chrome 自身 profile I/O 同样被判审计）；
     回环 URL 形如 http://127.0.0.1:<port>/<name>；bypass 窄化为指定端口且不与 <-loopback>
     并存、外部出站仍黑洞；local_server 真实供页、退出即关、probe_copy 副本即删；
     未获用户显式授权时闸门拒绝渲染，两个 .py 干净拦停 exit 94（不抛 traceback、不启 Chrome）；
     三个渲染入口均**实际调用**闸门与回环供页（静态守卫，仅 import 不算接上）；
     看门狗增量过滤四分支（基线/轮转/无基线/不可读）、按路径归因排除背景噪声、
     日志不可读拒绝渲染、命中可归因告警 exit 1 停批并打印证据、零命中放行并透传子进程
-    exit code、**不自行授予闸门 env**。受控 Chrome 实证不在本自检内（须用户授权，见交付报告）。
+    exit code、**不自行授予闸门 env**。
+    供页与归因的静默判过反例：日志轮转后行数变多 / 原地重写（行数不减）均须失败退出，
+    不得按行数切片漏检；多行 JSON 审计事件按块聚合（路径在后续行）、JSON 转义斜杠归一
+    （含 / 的 --marker 可归因）、空 --marker 拒绝；probe_copy 不覆盖不删除同名用户文件、
+    交付目录零残留、只读交付目录仍可探针供页；serve_root_for 覆盖 ../ 上级引用；
+    特殊文件名（# ? 空格 引号）URL 编码后真实可达、iframe src 根相对且编码转义；
+    回环服务禁目录列表与符号链接越界；三入口实际接上供页根解析与探针前缀 URL。
+    受控 Chrome 实证不在本自检内（须用户授权，见交付报告）。
 
 用法: python3 selfcheck.py [-v]
 exit 0 = 全部用例通过；exit 1 = 存在失败用例（打印用例名与实际输出）。
@@ -2451,12 +2459,13 @@ def zt_env(root, **extra):
     return dict(os.environ, ZT_ES_LOG=str(es), ZT_ZS_LOG=str(zs), **extra)
 
 
-def zt_run(root, child_code, env=None, code=0, contains=(), absent=()):
+def zt_run(root, child_code, env=None, code=0, contains=(), absent=(), opts=()):
     env = env if env is not None else zt_env(root)
     r = subprocess.run(
         [
             sys.executable,
             str(SCRIPTS / "dlp_watch.py"),
+            *opts,
             "--",
             sys.executable,
             "-c",
@@ -2495,6 +2504,16 @@ def _(root):
         )
 
 
+@case("zerotrust: 渲染脚本不得设 --user-data-dir（profile 落仓库内同样被判审计）")
+def _(root):
+    for name in ZT_SCRIPTS:
+        assert "--user-data-dir" not in (SCRIPTS / name).read_text(encoding="utf-8"), (
+            f"{name} 设了 --user-data-dir：指向仓库/交付目录内时 Chrome 打开自身 profile "
+            "内部文件同样触发 file_send_limit（2026-12-09 18:08 实证）；"
+            "改独立临时 profile 须先受控实测，未实测禁改"
+        )
+
+
 @case("zerotrust: 共享 helper 回环 URL + 窄化 bypass + 外部出站仍黑洞")
 def _(root):
     import loopback_serve as L
@@ -2517,18 +2536,19 @@ def _(root):
 
     import loopback_serve as L
 
-    with L.local_server(root) as port:
-        with L.probe_copy(root, "_probe-selfcheck", "<p>ok</p>") as cp:
-            assert cp.parent == root, cp
-            with urllib.request.urlopen(L.page_url(port, cp.name), timeout=5) as r:
+    with L.probe_copy("_probe-selfcheck", "<p>ok</p>") as cp:
+        with L.local_server(root, probe_dir=cp.parent) as port:
+            with urllib.request.urlopen(
+                L.page_url(port, L.PROBE_PREFIX + cp.name), timeout=5
+            ) as r:
                 assert r.read().decode() == "<p>ok</p>"
             assert str(port) in L.page_url(port, cp.name)
-        assert not cp.exists(), "probe_copy 退出后未删副本"
         try:
             urllib.request.urlopen(L.page_url(port, "x"), timeout=2)
             raise AssertionError("服务退出后仍可达")
         except urllib.error.URLError:
             pass
+    assert not cp.exists(), "probe_copy 退出后未删副本"
     assert not list(root.glob("_probe-selfcheck*")), root
 
 
@@ -2736,6 +2756,259 @@ def _(root):
     env.pop(APPROVAL_ENV, None)
     child = f"import os,sys;sys.exit(0 if os.environ.get({APPROVAL_ENV!r})=='1' else 3)"
     zt_run(root, child, env=env, code=3, absent=["STOP"])
+
+
+@case("zerotrust: 看门狗日志轮转后行数变多仍须失败退出（按行数切片会漏检）")
+def _(root):
+    env = zt_env(root)
+    Path(env["ZT_ES_LOG"]).write_text("[b0] pad\n[b1] pad\n", encoding="utf-8")
+    child = (
+        "import os,pathlib,tempfile;"
+        "p=pathlib.Path(os.environ['ZT_ES_LOG']);"
+        "new='[t1] app:Chrome open file:/x/_probe-overflow-9.html\\n"
+        "[t2] pad\\n[t3] pad\\n';"
+        "fd,tmp=tempfile.mkstemp(dir=str(p.parent));"
+        "os.write(fd,new.encode());os.close(fd);os.replace(tmp,p)"
+    )
+    zt_run(
+        root,
+        child,
+        env=env,
+        code=1,
+        contains=["轮转", "无法完整核验增量"],
+        absent=["前提满足", "自检失败"],
+    )
+
+
+@case("zerotrust: 看门狗日志原地重写（行数不减）须失败退出")
+def _(root):
+    env = zt_env(root)
+    Path(env["ZT_ES_LOG"]).write_text("[b0] pad\n[b1] pad\n", encoding="utf-8")
+    child = (
+        "import os,pathlib;"
+        "p=pathlib.Path(os.environ['ZT_ES_LOG']);"
+        "p.write_text('[t1] app:Chrome open file:/x/_probe-overflow-9.html\\n[b1] pad\\n')"
+    )
+    zt_run(
+        root,
+        child,
+        env=env,
+        code=1,
+        contains=["重写", "无法完整核验增量"],
+        absent=["前提满足", "自检失败"],
+    )
+
+
+@case("zerotrust: 看门狗轮转后即使零告警也须失败退出（前提不可核验，不得宣称满足）")
+def _(root):
+    env = zt_env(root)
+    Path(env["ZT_ES_LOG"]).write_text("[b0] pad\n[b1] pad\n", encoding="utf-8")
+    child = (
+        "import os,pathlib,tempfile;"
+        "p=pathlib.Path(os.environ['ZT_ES_LOG']);"
+        "fd,tmp=tempfile.mkstemp(dir=str(p.parent));"
+        "os.write(fd,b'[n0] pad\\n[n1] pad\\n[n2] pad\\n[n3] pad\\n[n4] pad\\n');"
+        "os.close(fd);os.replace(tmp,p)"
+    )
+    zt_run(
+        root,
+        child,
+        env=env,
+        code=1,
+        contains=["轮转", "无法完整核验增量"],
+        absent=["前提满足", "STOP", "自检失败"],
+    )
+
+
+@case("zerotrust: 看门狗重写后即使零告警也须失败退出（前提不可核验）")
+def _(root):
+    env = zt_env(root)
+    Path(env["ZT_ES_LOG"]).write_text("[b0] pad\n[b1] pad\n", encoding="utf-8")
+    child = (
+        "import os,pathlib;"
+        "p=pathlib.Path(os.environ['ZT_ES_LOG']);"
+        "p.write_text('[n0] pad\\n[n1] pad\\n')"
+    )
+    zt_run(
+        root,
+        child,
+        env=env,
+        code=1,
+        contains=["重写", "无法完整核验增量"],
+        absent=["前提满足", "STOP", "自检失败"],
+    )
+
+
+@case("zerotrust: 看门狗多行 JSON 审计事件按块归因（路径在后续行）")
+def _(root):
+    block = (
+        "[2026-12-09 12:36:04.665] [info] file send audit info:{\n"
+        '  "strategyType" : "file_send_limit",\n'
+        '  "fileList" : [\n    {\n'
+        '      "file" : "\\/x\\/_probe-overflow-1.html",\n'
+        '      "bytes" : 10\n    }\n  ]\n}\n'
+    )
+    child = (
+        "import os,pathlib;"
+        "p=pathlib.Path(os.environ['ZT_ES_LOG']);"
+        f"p.write_text(p.read_text()+{block!r})"
+    )
+    zt_run(
+        root,
+        child,
+        code=1,
+        contains=["STOP", "_probe-overflow-1.html", "不得继续"],
+        absent=["前提满足"],
+    )
+
+
+@case("zerotrust: 看门狗归一 JSON 转义斜杠（含 / 的 --marker 可归因）")
+def _(root):
+    block = (
+        "[2026-12-09 12:36:04.665] [info] file send audit info:{\n"
+        '  "file" : "\\/repo\\/delivery\\/ch1.html"\n}\n'
+    )
+    child = (
+        "import os,pathlib;"
+        "p=pathlib.Path(os.environ['ZT_ES_LOG']);"
+        f"p.write_text(p.read_text()+{block!r})"
+    )
+    zt_run(
+        root,
+        child,
+        opts=["--marker", "/repo/delivery"],
+        code=1,
+        contains=["STOP", "ch1.html"],
+        absent=["前提满足"],
+    )
+
+
+@case("zerotrust: 看门狗拒绝空 --marker（空串匹配一切会把背景噪声全归因本批）")
+def _(root):
+    zt_run(root, "pass", opts=["--marker", ""], code=2, contains=["不得为空"])
+
+
+@case("zerotrust: probe_copy 不覆盖不删除用户文件，交付目录零残留")
+def _(root):
+    import loopback_serve as L
+
+    sentinel = root / f"_probe-overflow-{os.getpid()}.html"
+    sentinel.write_text("USER-DATA", encoding="utf-8")
+    before = sorted(p.name for p in root.iterdir())
+    with L.probe_copy("_probe-overflow", "<p>w</p>") as wp:
+        assert wp.read_text(encoding="utf-8") == "<p>w</p>"
+        assert sentinel.read_text(encoding="utf-8") == "USER-DATA", "副本覆盖了用户文件"
+    assert sentinel.read_text(encoding="utf-8") == "USER-DATA", "用户文件被删"
+    assert sorted(p.name for p in root.iterdir()) == before, "交付目录被写入探针"
+
+
+@case("zerotrust: 只读交付目录仍可探针供页（副本不落交付目录）")
+def _(root):
+    import urllib.request
+
+    import loopback_serve as L
+
+    (root / "a.html").write_text("<p>A</p>", encoding="utf-8")
+    os.chmod(root, 0o555)
+    try:
+        with L.probe_copy("_probe-height", "<p>W</p>") as wp:
+            with L.local_server(root, probe_dir=wp.parent) as port:
+                with urllib.request.urlopen(
+                    L.page_url(port, L.PROBE_PREFIX + wp.name), timeout=5
+                ) as r:
+                    assert r.read().decode() == "<p>W</p>"
+                with urllib.request.urlopen(L.page_url(port, "a.html"), timeout=5) as r:
+                    assert r.read().decode() == "<p>A</p>"
+    finally:
+        os.chmod(root, 0o755)
+
+
+@case("zerotrust: 供页根覆盖 ../ 上级引用（否则回环供页 404 被当正常页）")
+def _(root):
+    import urllib.request
+
+    import loopback_serve as L
+
+    (root / "artifact.html").write_text("<p>ART</p>", encoding="utf-8")
+    sub = root / "sub"
+    sub.mkdir()
+    shell = sub / "shell.html"
+    shell.write_text('<iframe src="../artifact.html"></iframe>', encoding="utf-8")
+    sr = L.serve_root_for(shell)
+    assert sr == root.resolve(), sr
+    with L.local_server(sr) as port:
+        with urllib.request.urlopen(L.page_url(port, "artifact.html"), timeout=5) as r:
+            assert r.read().decode() == "<p>ART</p>"
+        with urllib.request.urlopen(L.page_url(port, "sub/shell.html"), timeout=5) as r:
+            assert "../artifact.html" in r.read().decode()
+
+
+@case("zerotrust: 特殊文件名 URL 编码后真实可达（# ? 空格 引号）")
+def _(root):
+    import urllib.request
+
+    import loopback_serve as L
+
+    names = ["page#1.html", "a b.html", 'q"x.html', "p?y.html"]
+    for n in names:
+        (root / n).write_text(f"<p>{n}</p>", encoding="utf-8")
+    with L.local_server(root) as port:
+        for n in names:
+            u = L.page_url(port, n)
+            assert "#" not in u and "?" not in u and " " not in u, u
+            with urllib.request.urlopen(u, timeout=5) as r:
+                assert r.read().decode() == f"<p>{n}</p>", (n, u)
+
+
+@case("zerotrust: 回环服务禁目录列表与符号链接越界")
+def _(root):
+    import urllib.error
+    import urllib.request
+
+    import loopback_serve as L
+
+    outside = root / "secret.txt"
+    outside.write_text("SECRET", encoding="utf-8")
+    served = root / "served"
+    served.mkdir()
+    (served / "ok.html").write_text("OK", encoding="utf-8")
+    (served / "link.html").symlink_to(outside)
+    with L.local_server(served) as port:
+        for path in ("/", "/link.html"):
+            try:
+                with urllib.request.urlopen(
+                    f"http://127.0.0.1:{port}{path}", timeout=5
+                ) as r:
+                    body = r.read().decode()
+                raise AssertionError(f"{path} 应被拒绝，实际 {r.status} {body[:60]!r}")
+            except urllib.error.HTTPError as e:
+                assert e.code in (403, 404), (path, e.code)
+
+
+@case("zerotrust: iframe src 须 URL 编码 + HTML 转义（特殊文件名不破坏 wrapper）")
+def _(root):
+    import loopback_serve as L
+
+    s = L.rel_src(root / 'a"b#c.html', root)
+    assert s.startswith("/"), s
+    assert '"' not in s and "#" not in s and " " not in s, s
+    assert "%22" in s and "%23" in s, s
+    assert L.rel_src(root / "sub" / "x.html", root) == "/sub/x.html"
+
+
+@case("zerotrust: 三入口实际接上供页根解析与探针 URL（静态守卫）")
+def _(root):
+    for name in (
+        "audit_iframe_overflow.py",
+        "measure_shell_bottoms.py",
+        "measure_iframe_height.sh",
+    ):
+        t = (SCRIPTS / name).read_text(encoding="utf-8")
+        assert "serve_root_for(" in t, f"{name} 未解析供页根（../ 资源会 404）"
+    for name in ("audit_iframe_overflow.py", "measure_iframe_height.sh"):
+        t = (SCRIPTS / name).read_text(encoding="utf-8")
+        assert "rel_src(" in t, f"{name} iframe src 未编码转义"
+        assert "PROBE_PREFIX" in t, f"{name} 未用探针前缀 URL"
 
 
 def main():

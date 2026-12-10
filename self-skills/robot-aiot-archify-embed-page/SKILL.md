@@ -66,7 +66,7 @@ docx 用 `textutil -convert txt -output <tmp> <file.docx>`；md 直接读。定�
      bash <skill-dir>/scripts/measure_iframe_height.sh <archify-html> <内宽> 24000 <交付目录>/_review/measure-<slug>.png
    ```
 
-   脚本用 wrapper iframe 读 scrollHeight，从矮壳高向上扫取最后溢出值作内容估计，建议高度=估计+2（vh 联动跳档自动迭代）；再自动做高窗口（≥12000）wrapper 截图 + 右缘灰条扫描验证，有滚动条自动加高重验。输出 `content_height` 与 `suggested_height`。wrapper 与 artifact 经**同一回环端口同源供页**（Chrome 不打开本地文件），故 `contentDocument` 直读、无跨源本地读 flag；wrapper 副本写 artifact 同目录（`_probe-height-*`/`_probe-verify-*`），用后即删。
+   脚本用 wrapper iframe 读 scrollHeight，从矮壳高向上扫取最后溢出值作内容估计，建议高度=估计+2（vh 联动跳档自动迭代）；再自动做高窗口（≥12000）wrapper 截图 + 右缘灰条扫描验证，有滚动条自动加高重验。输出 `content_height` 与 `suggested_height`。wrapper 与 artifact 经**同一回环端口同源供页**（Chrome 不打开本地文件），故 `contentDocument` 直读、无跨源本地读 flag；wrapper 副本由 `probe_copy` 写**独立临时目录**（`_probe-height-*`/`_probe-verify-*`，不落交付目录），经 `/__probe__/` 前缀同源供给，用后即删；iframe src 用 `rel_src` 的根相对 URL，供页根由 `serve_root_for` 按页内 `../` 层数上扩（细则见 offline-env.md）。
 4. exit 93 = 须人工裁决：tree 100vh 拉伸 → 改 workflow 重出图；**不饱和 reader-area 类**（scrollH=壳高+常数，加高溢出不变）→ 禁改 height，报用户按现状交付。禁止拍脑袋定高。exit 94 = 未获用户渲染授权（闸门），不得自行设 env 绕过。
 5. 填入模板 `{{IFRAME_HEIGHT}}`。sequence 类 100vh 居中产物用 harness 读 scrollHeight（gate-fixes.md）。拆分脚本是再生真源：定高改动须同步脚本常量（split-mode.md §2）。
 
@@ -74,7 +74,7 @@ docx 用 `textutil -convert txt -output <tmp> <file.docx>`；md 直接读。定�
 
 headless 对 iframe 的合成行为随 Chrome 版本变化（实测结论反转过两次），整页截图里 iframe 区域可能空白——**不得把整页截图当 iframe 内容的唯一判据**。双轨：
 
-**两轨的手动 Chrome 命令同样禁直开本地文件**（否则触发零信任 `file_send_limit`）：用 `loopback_serve.local_server(<页面与 artifact 的共同父目录>)` 起一次性回环服务，URL 用 `page_url(port, name)`，参数用 `chrome_args(w, h, budget, bypass=f"127.0.0.1:{port}")`，整批经 `dlp_watch.py` 执行；闸门 env 须用户显式设置。
+**两轨的手动 Chrome 命令同样禁直开本地文件**（否则触发零信任 `file_send_limit`）：供页根用 `loopback_serve.serve_root_for(<页面>)`（按页内 `../` 层数上扩，非固定共同父目录），需 wrapper 探针时用 `probe_copy(prefix, html)` 写独立临时目录并传 `local_server(root, probe_dir=...)`，URL 用 `page_url(port, name)`（探针页名为 `PROBE_PREFIX + 副本名`），参数用 `chrome_args(w, h, budget, bypass=f"127.0.0.1:{port}")`，整批经 `dlp_watch.py` 执行；闸门 env 须用户显式设置。**同样禁把 `--user-data-dir` 指向仓库/交付目录内**——Chrome 打开自身 profile 内部文件同样被判审计（2026-12-09 18:08 实证）；不设该参数即用默认 profile，改独立临时 profile 须先受控实测。
 
 1. **artifact 单独渲染**：按 iframe 精确尺寸（内宽×定高）单独截图产物，Read 目视验图语义与节点索引完整。
 2. **shell 分段 crop**：整页截图（宽=容器宽，`--virtual-time-budget=6000` + offline-env.md 断网参数全套）后裁非 iframe 区段切片，目视验排版、cards/footer 在 container 内。长页必须分段切片，不许只看缩略整页。
@@ -88,9 +88,9 @@ python3 <skill-dir>/scripts/wrap_up_scan.py <root> [--require-baseline] [--requi
 python3 <skill-dir>/scripts/check_svg_geometry.py <root> --include-artifacts   # SVG 遮盖/箭头埋入
 python3 <skill-dir>/scripts/fidelity_check.py <old> <new> --href-multiset      # 整页 verbatim 文本 + 链接多重集（旧页纯文本为空判 DIFF）
 python3 <skill-dir>/scripts/fidelity_check.py <old> <母页> --family 子页... [--href-multiset]  # 拆分家族块级保真：HTMLParser 取 h2/href，按标题逐节多重集消费比对旧整页与家族并集（禁拿 stub 化母页整页对旧版）；节块延伸到下一 h2（不在壳层起点截断），template 不渲染（h2/a/id 全不计）、svg 渲染（a/id 照收但不计章节 h2）；零节判 FAIL、份数不守恒判 MISSING、重复节标题/重复节 id/未闭合 h2 恒列 INFO；exit 0 后每条 INFO 仍须逐条裁决
-python3 <skill-dir>/scripts/audit_iframe_overflow.py [页面...] [--require-pages]  # 既有页 iframe 溢出批量审计（建议值须按测高 .sh 复测定高）；交付必检带 --require-pages，缺页/glob 零匹配判 ERROR exit 1；页存在但无 iframe 判 WARN（不改 exit code，须逐条人工裁决）；回环供页 + 闸门，须用户设 ARCHIFY_RENDER_APPROVED=1 并经 dlp_watch.py 执行
+python3 <skill-dir>/scripts/audit_iframe_overflow.py [页面...] [--require-pages] [--serve-root DIR]  # 既有页 iframe 溢出批量审计（建议值须按测高 .sh 复测定高）；交付必检带 --require-pages，缺页/glob 零匹配判 ERROR exit 1；页存在但无 iframe 判 WARN（不改 exit code，须逐条人工裁决）；回环供页 + 闸门，须用户设 ARCHIFY_RENDER_APPROVED=1 并经 dlp_watch.py 执行；供页根缺省按页内 ../ 上扩，嵌套 iframe 内部的 ../ 须 --serve-root DIR 显式指定
 python3 <skill-dir>/scripts/measure_shell_bottoms.py <root> [--offline --baseline <json>]  # 整页 bottom / 离线比对；回环供页 + 闸门，须用户设 ARCHIFY_RENDER_APPROVED=1 并经 dlp_watch.py 执行（基线与离线两遍同口径）
-python3 <skill-dir>/scripts/dlp_watch.py [--marker 路径片段]... -- <渲染命令...>  # 零信任看门狗：跑前快照两份客户端日志→跑后比对新增→按路径归因（排除用户自己 Chrome 的背景噪声）→命中即打印证据 exit 1 停批；日志不可读拒绝渲染；不自行授予闸门 env；--selfcheck 单测过滤与归因；日志路径可用 ZT_ES_LOG/ZT_ZS_LOG 覆盖
+python3 <skill-dir>/scripts/dlp_watch.py [--marker 路径片段]... -- <渲染命令...>  # 零信任看门狗：跑前快照两份客户端日志→跑后比对新增→按路径归因（排除用户自己 Chrome 的背景噪声）→命中即打印证据 exit 1 停批；日志不可读拒绝渲染；轮转（inode 变更）/原地重写致增量无法完整核验时同样 exit 1（即使尾部零告警）；ES 多行 JSON 先聚事件块再归一 \/ 斜杠匹配路径，--marker 禁空串；不自行授予闸门 env；--selfcheck 单测过滤与归因；日志路径可用 ZT_ES_LOG/ZT_ZS_LOG 覆盖
 python3 <skill-dir>/scripts/family_review_checks.py <root> --pages 母页 子页... --expect expect.json [--no-inbound]  # 拆分家族独立复核；必检 SKIP（缺 expect/expect 读取解析失败/每页 ids/每子页 content_sections/每页 fig+artifact+doclist_count/章节覆盖遗漏/字段类型非法/na 非字典/缺 body 边界/缺导航/缺入链且未声明 --no-inbound）exit 1；不适用项须在该页 na 字典写非空理由，缺期望值又缺理由不得静默判 N/A；节/锚点/id/href/iframe 复用 fidelity_check 同一解析器（注释内整节与 data-id 不冒充存在，svg 渲染 a/id 照收但不计章节 h2，章节覆盖认全部 h2 id 不限 sNN）；节内容启发式与全页 table/pre 分布再剥 template/svg 不渲染子树（防 template 内 table/长文本冒充真实节内容判 PASS）；secret 命中只输出数量与行号，log() 出口统一脱敏，stdout 与 --out 禁出现令牌原文
 python3 <skill-dir>/scripts/selfcheck.py   # 上述脚本口径回归自检（正反例断言退出码与报告内容，用例数见脚本输出）；改脚本后必跑
 ```

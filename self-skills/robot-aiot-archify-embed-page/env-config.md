@@ -12,7 +12,9 @@
 
 - `<交付根>/archify-source/`：candidate.json、archify finalize 产物 html、finalize/delivery/browser-check receipts
 - `<交付根>/_spec/`：spec.md（交付规格）、tasks.md（任务图，完整档）、evidence/<票ID>.md（逐票证据账）；轻量档规格与任务合并单文件、证据可内联。见 references/task-flow.md
-- **渲染探针副本**：`<供页根>/_probe-height-<pid>.html`、`_probe-verify-<pid>.html`（measure_iframe_height.sh）、`_probe-overflow-<pid>.html`（audit_iframe_overflow.py）。供页根 = 页面与 artifact 的**共同父目录**（交付根或扫描根），副本由 `loopback_serve.probe_copy` 写入、用后即删；`_probe-` 前缀不匹配 `ch*.html`/`archify-*.html`，不污染扫描发现契约。**禁放 /tmp**（与 artifact 不同目录会让相对资源断裂），**禁搬进 Chrome profile 目录规避审计**
+- **渲染探针副本**：`<系统临时目录>/archify-probe-*/_probe-height-*.html`、`_probe-verify-*.html`（measure_iframe_height.sh）、`_probe-overflow-*.html`（audit_iframe_overflow.py）、`_probe-selfcheck-*.html`（selfcheck）。由 `loopback_serve.probe_copy` 用 `mkstemp`（O_EXCL 随机名）写入**独立临时目录**、用后即删，经回环服务的 `/__probe__/` 前缀同源供给。**不落交付目录**：固定名 `_probe-*-<pid>.html` 会覆盖并删除同名用户文件，交付目录只读时写入即失败，且污染扫描发现契约；`_probe-` 前缀仍供 dlp_watch 归因。副本与 artifact 不同目录**不再**断裂相对资源——iframe src 用 `rel_src` 的根相对 URL，资源按 artifact 自身 URL 解析。**禁搬进 Chrome profile 目录规避审计**
+- **供页根**：由 `loopback_serve.serve_root_for(page)` 按页面自身 `../` 引用层数向上扩（覆盖上级目录资源），非固定等于交付根；嵌套 iframe 内部的 `../` 须用 `audit_iframe_overflow.py --serve-root DIR` 显式指定。服务禁目录列表、禁符号链接越界
+- **Chrome profile**：三个渲染脚本均**不设 `--user-data-dir`**（用默认 profile）。**禁把 profile 目录指向仓库/交付目录内**——Chrome 打开自身 profile 内部文件（Variations/shared_proto_db/Session Storage/GPUCache）同样被判 `file_send_limit`（2026-12-09 18:08 起实证，见 references/offline-env.md）；改为独立临时 profile 须先受控实测，未实测禁改
 
 ## 验证
 
@@ -29,9 +31,10 @@
 - **零信任客户端日志**（dlp_watch.py 只读取证，公司环境缺省值，可用 env 覆盖）：
   - `/Library/Application Support/com.midea.zerotrust.zerosphere/logs/endpoint_security.log`（覆盖：`ZT_ES_LOG`）
   - `~/Library/Application Support/ZeroSpace/log/ZeroSphere.log`（覆盖：`ZT_ZS_LOG`）
-  - 两份均不可读时 dlp_watch **拒绝渲染**，不静默放行
+  - 两份均不可读时 dlp_watch **拒绝渲染**，不静默放行；**跑后不可读、轮转（inode 变更）、原地重写致增量无法完整核验时同样 exit 1**，即使尾部扫描零告警也不得宣称前提满足
 - 系统 Chrome：`/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`（覆盖：`CHROME_PATH`）
 
 ## 临时
 
 - `/tmp/` 仅放过程性临时文件（如 textutil 转出的 txt、embed_fonts.py 的 woff2/css 缓存默认 `/tmp/embed-fonts-cache`，可用 EMBED_FONTS_CACHE 覆盖）；验证产物（含测高 png）禁放 /tmp，一律落 `<交付根>/_review/`
+- **渲染探针临时目录**：`<系统临时目录>/archify-probe-*/`（`tempfile.TemporaryDirectory`，路径登记见「生成」段）。属**过程性副本**非验证产物，故落临时目录不违反上一条；用后即删，禁把探针副本或取证日志当验证产物留在此处

@@ -11,7 +11,12 @@
 修复：页面与 iframe 资源改由仅绑定 127.0.0.1 的一次性静态服务经回环 HTTP 供给，
 Chrome 不再打开本地文件。文件读取发生在本进程，客户端对进程文件访问的可见性不变，
 **监控不被关闭、不被致盲**。wrapper 与 artifact 同源后 contentDocument 可直读，
-不再需要跨源本地读 flag。外部出站仍被代理黑洞封死，bypass 只窄化放行自己的回环端口。
+不再需要跨源本地读 flag。外部出站仍被代理黑洞封死。
+
+探针副本写独立临时目录（O_EXCL 随机名，绝不覆盖/删除用户文件，交付目录只读也能跑），
+经 `/__probe__/` 前缀由同一服务供给，故仍同源；iframe src 用相对供页根的根相对 URL，
+相对资源按 artifact 自身 URL 解析，`../` 上级引用由 serve_root_for 扩根覆盖。
+服务禁目录列表、禁符号链接越界（供页根可能是交付根甚至其上级）。
 
 证据边界：样本级实证，**不外推**为「所有文件所有场景必不触发」，也不能断言文件正文
 未外传（历史报告含截图引用）。管控意图争点须安全团队裁定，若判属规避须停止渲染。
@@ -22,10 +27,14 @@ stdlib only。
 """
 
 import functools
+import html
 import http.server
 import os
+import re
 import subprocess
+import tempfile
 import threading
+import urllib.parse
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -33,6 +42,7 @@ CHROME = os.environ.get(
     "CHROME_PATH", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 )
 APPROVAL_ENV = "ARCHIFY_RENDER_APPROVED"
+PROBE_PREFIX = "__probe__/"
 
 OFFLINE = [
     "--proxy-server=127.0.0.1:1",
@@ -75,9 +85,14 @@ def ensure_readable(path):
 def chrome_args(width, height, budget, bypass=None):
     """核心 Chrome 参数：代理黑洞 + 后台联网关闭。禁加跨源本地读 flag。
 
-    bypass 只允许放行列出的回环地址（我们自己的静态服务）；缺省 `<-loopback>`
-    表示连回环也走代理黑洞。任何其它出站仍被封死。
+    缺省 `<-loopback>` 表示连回环也走代理黑洞。传入 bypass 时该 token 被替换掉，
+    Chromium 的**隐式回环例外**随之恢复：放行的不止列出的端口，而是全部回环地址。
+    外部出站仍被封死（黑洞只作用于非回环），故离线保真口径不变；但「只窄化放行
+    自己的端口」这一说法不成立。收紧为 `<-loopback>;<addr>` 的浏览器实际语义
+    **未经 Chrome 实测**，改错会让自己的供页端口也被黑洞吞掉（页面 404 被当正常页），
+    故保持现状并登记为待验证边界，须用户授权后实测再改。
     """
+
     offline = [a for a in OFFLINE if not a.startswith("--proxy-bypass-list=")]
     offline.append("--proxy-bypass-list=" + (bypass if bypass else "<-loopback>"))
     return [
@@ -90,19 +105,86 @@ def chrome_args(width, height, budget, bypass=None):
     ]
 
 
+def serve_root_for(page):
+    """供页根：须覆盖页面自身的 `../` 上级引用，否则回环供页返回 404 错误文档，
+    浏览器视其为正常页 → 审计误判空页、测高误得错误页高度（静默判过）。
+
+    只按页面 src/href 里 `../` 的最大层数向上扩（有界，不会扩到文件系统根）。
+    边界：**嵌套 iframe 内部**的 `../` 不在扫描范围，需要时由调用方显式传更高层
+    供页根（audit 的 --serve-root）。
+    """
+    page = Path(page).resolve()
+    root = page.parent
+    try:
+        text = page.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return root
+    up = 0
+    for m in re.finditer(r"""(?:src|href)\s*=\s*["']?([^\s>"']+)["']?""", text, re.I):
+        u = m.group(1)
+        if "://" in u or u.startswith(("data:", "blob:", "about:", "#", "/")):
+            continue
+        n = 0
+        while u.startswith("../"):
+            u = u[3:]
+            n += 1
+        up = max(up, n)
+    for _ in range(up):
+        root = root.parent
+    return root
+
+
+def rel_src(page, root):
+    """iframe src：相对供页根的**根相对 URL**，须 URL 编码 + HTML 转义。
+
+    不编码则 `#`/`?` 被当 fragment/query（页面 404），不转义则引号/`&` 破坏属性。
+    用根相对路径而非裸文件名：探针副本不在页面目录，裸名会解析到错误位置。
+    """
+    rel = os.path.relpath(page, root).replace(os.sep, "/")
+    return html.escape("/" + urllib.parse.quote(rel, safe="/"), quote=True)
+
+
 class _QuietHandler(http.server.SimpleHTTPRequestHandler):
+    """静默 + 禁目录列表 + 禁符号链接越界 + 探针临时目录前缀映射。
+
+    目录列表会把供页根（可能是交付根甚至其上级）的文件名暴露给任意本机进程；
+    符号链接会读出供页根之外的文件内容。两者都属越界，一律拒绝。
+    """
+
+    def __init__(self, *a, probe_dir=None, **kw):
+        self.probe_dir = probe_dir
+        super().__init__(*a, **kw)
+
     def log_message(self, *a):
         pass
 
+    def list_directory(self, path):
+        self.send_error(403, "Directory listing disabled")
+        return None
+
+    def translate_path(self, path):
+        p = urllib.parse.urlsplit(path).path
+        if self.probe_dir and p.startswith("/" + PROBE_PREFIX):
+            name = Path(urllib.parse.unquote(p[len(PROBE_PREFIX) + 1 :])).name
+            return str(Path(self.probe_dir) / name)
+        t = Path(super().translate_path(path))
+        root = Path(self.directory).resolve()
+        if not t.resolve().is_relative_to(root):
+            return str(root / "__outside_root__")
+        return str(t)
+
 
 @contextmanager
-def local_server(root):
+def local_server(root, probe_dir=None):
     """仅绑定 127.0.0.1 的一次性静态服务，yield 端口；退出即关。
 
-    供页根须是**页面与 artifact 的共同父目录**，相对资源（assets/字体/嵌套 iframe）
-    才能解析。端口随机，禁写死。
+    供页根须是**页面与其相对资源的共同父目录**（用 serve_root_for 解析），
+    相对资源（assets/字体/嵌套 iframe/`../` 上级引用）才能解析。端口随机，禁写死。
+    probe_dir 是探针副本所在的独立临时目录，经 `/__probe__/` 前缀同源供给。
     """
-    handler = functools.partial(_QuietHandler, directory=str(root))
+    handler = functools.partial(
+        _QuietHandler, directory=str(root), probe_dir=probe_dir and str(probe_dir)
+    )
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
@@ -115,23 +197,29 @@ def local_server(root):
 
 
 def page_url(port, name):
-    """回环 HTTP 页面 URL。禁改回本地文件协议——那会重新触发 file_send_limit。"""
-    return f"http://127.0.0.1:{port}/{name}"
+    """回环 HTTP 页面 URL。禁改回本地文件协议——那会重新触发 file_send_limit。
+
+    name 可含子目录（`/` 保留）；`#`/`?`/空格/引号等必须百分号编码，
+    否则被当 fragment/query 或截断，页面拿 404 错误文档却被当正常页。
+    """
+    return f"http://127.0.0.1:{port}/{urllib.parse.quote(str(name), safe='/')}"
 
 
 @contextmanager
-def probe_copy(root, prefix, text):
-    """把 wrapper 副本写进供页根（相对资源可解析），yield 副本 Path；退出即删。
+def probe_copy(prefix, text):
+    """探针副本写**独立临时目录**（O_EXCL 随机名），yield 副本 Path；退出即删。
 
-    命名 `_probe-*` 不匹配 `ch*.html` / `archify-*.html`，不污染扫描发现契约。
-    副本写源目录而非 /tmp：/tmp 与 artifact 不同目录会让相对资源断裂。
+    不写交付目录：①固定名 `_probe-*-<pid>.html` 会覆盖并在退出时删除同名用户文件
+    （数据丢失）；②交付目录可能只读，写入即失败（旧版用临时目录，写交付目录属回退）；
+    ③副本落交付目录会污染扫描发现契约。副本与 artifact 不同目录**不再**断裂相对资源
+    ——iframe src 用 rel_src 给出的根相对 URL，资源仍按 artifact 自身 URL 解析。
+    名字保留 `_probe-` 前缀供 dlp_watch 归因；只清理本次创建的临时目录。
     """
-    p = Path(root) / f"{prefix}-{os.getpid()}.html"
-    p.write_text(text, encoding="utf-8")
-    try:
-        yield p
-    finally:
-        p.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(prefix="archify-probe-") as td:
+        fd, name = tempfile.mkstemp(prefix=f"{prefix}-", suffix=".html", dir=td)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        yield Path(td) / name
 
 
 def run_chrome(args, timeout):

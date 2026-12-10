@@ -15,13 +15,15 @@
 - 代理黑洞——只管网络层，本审计在文件/进程层。
 - 隔离 profile + 禁扩展、裁剪 dump-dom 导出形状、去跨源本地读 flag——三项重设计后当天仍 727 次打开文件、301 条审计、301 次上报成功（HTTP 200）。
 
-**修复 = 回环 HTTP 供页**（`scripts/loopback_serve.py`，三个渲染脚本共用，禁各自复制）：页面与 iframe 资源由仅绑定 `127.0.0.1` 的一次性静态服务（随机端口）经 HTTP 供给，Chrome 不再打开本地文件；文件读取发生在 python 进程，客户端对进程文件访问的可见性不变，**监控不被关闭、不被致盲**。wrapper 与 artifact 同源 → `contentDocument` 直读，**不再需要跨源本地读 flag**。外部出站仍代理黑洞封死，bypass 只窄化放行自己的回环端口（缺省 `<-loopback>` 表示连回环也走黑洞）。
+**修复 = 回环 HTTP 供页**（`scripts/loopback_serve.py`，三个渲染脚本共用，禁各自复制）：页面与 iframe 资源由仅绑定 `127.0.0.1` 的一次性静态服务（随机端口）经 HTTP 供给，Chrome 不再打开本地文件；文件读取发生在 python 进程，客户端对进程文件访问的可见性不变，**监控不被关闭、不被致盲**。wrapper 与 artifact 同源 → `contentDocument` 直读，**不再需要跨源本地读 flag**。外部出站仍代理黑洞封死。bypass 缺省 `<-loopback>`（连回环也走黑洞）；传入本次端口时该 token 被替换，Chromium 的**隐式回环例外**随之恢复——放行的不止本次端口而是全部回环地址，故「只窄化放行自己的端口」这一旧说法不成立（外部出站仍封死，离线保真口径不变）。收紧为 `<-loopback>;<addr>` 的浏览器实际语义**未经 Chrome 实测**，改错会让自己的供页端口也被黑洞吞掉（404 错误文档被当正常页），故保持现状并登记为待验证边界。
 
-供页根须是**页面与 artifact 的共同父目录**，相对资源（assets/字体/嵌套 iframe）才能解析；wrapper 副本写该目录（`_probe-*` 前缀，不匹配 `ch*.html`/`archify-*.html`，不污染扫描发现契约），用后立即删。**禁把待渲染文件搬进 Chrome profile 目录来规避审计。**
+供页根由 `serve_root_for(page)` 解析：按页面自身 `src`/`href` 里 `../` 的最大层数向上扩，覆盖上级目录资源（assets/字体/嵌套 iframe），否则回环供页返回 404 错误文档而浏览器视其为正常页 → 静默判过。**嵌套 iframe 内部**的 `../` 不在扫描范围，须用 `audit_iframe_overflow.py --serve-root DIR` 显式指定。探针副本（`_probe-*` 前缀）由 `probe_copy` 写**独立临时目录**（`mkstemp` O_EXCL 随机名），经同一服务的 `/__probe__/` 前缀同源供给，用后即删——**不落交付目录**：固定名 `_probe-*-<pid>.html` 会覆盖并删除同名用户文件（数据丢失），交付目录只读时写入即失败，且副本会污染扫描发现契约。iframe src 用 `rel_src` 给出的**根相对 URL**（URL 编码 + HTML 转义），资源仍按 artifact 自身 URL 解析，故副本与 artifact 不同目录不再断裂相对资源。服务**禁目录列表、禁符号链接越界**（供页根可能是交付根甚至其上级）。**禁把待渲染文件搬进 Chrome profile 目录来规避审计。**
+
+**Chrome profile 目录禁落仓库/交付目录内（2026-12-09 18:08 起日志实证）**：`--user-data-dir` 指向受监控源码目录时，Chrome 打开**自己的 profile 内部文件**（`Variations`、`Default/shared_proto_db/CURRENT`、`MANIFEST-000001`、`Session Storage`、`GPUCache/data_0`）同样被判 `file_send_limit`——实测 `/Users/kangll13/aiot/AIOTK/validation/_chrome-uke_ovpj/` 产生 371 行命中、18 点后 127 个审计块，而同一时段经回环供页的手册内容 **0 内容审计**。即回环供页只消除「打开待渲染内容」这一触发点，**不覆盖 Chrome 自身 profile I/O**。三个渲染脚本均**不设 `--user-data-dir`**（用默认 profile，实测增量 0），此设计由 selfcheck 静态守卫锁定；要改为独立临时 profile 须先受控实测该目录是否同样被判审计，未实测禁改。看门狗 `--marker _chrome-` 命中属**按设计正确捕获**，不得放宽。
 
 **证据边界**：样本级实证（受控合成样本 + 全站审计 + 多轮重复零可归因告警、几何等价），**不外推**为「所有文件所有场景必不触发」；也不能断言文件正文未外传（历史报告含截图引用）。管控意图争点须**安全团队裁定**，不由 agent 判定；若判属规避须停止渲染。
 
-**工作前提（用户裁定）**：渲染不得触发零信任告警。批次一律经 `scripts/dlp_watch.py` 执行——跑前快照两份日志 → 跑后比对新增 → 按路径归因（排除用户自己 Chrome 的背景噪声）→ 命中即打印证据 exit 1 停批，后续批次不得继续；**日志不可读时拒绝渲染**，不静默放行。ZS 的 `reportFileSend` 行不含路径也无 request ID，**不可归因**，只作背景计数。
+**工作前提（用户裁定）**：渲染不得触发零信任告警。批次一律经 `scripts/dlp_watch.py` 执行——跑前快照两份日志 → 跑后比对新增 → 按路径归因（排除用户自己 Chrome 的背景噪声）→ 命中即打印证据 exit 1 停批，后续批次不得继续；**日志不可读时拒绝渲染**，不静默放行。**增量无法完整核验时同样 exit 1**：轮转（inode 变更，新文件行数可能反而变多）或原地重写（旧内容非新内容前缀）都不得按行数切片判过，即使尾部扫描零告警也不得宣称前提满足。真实 ES 日志的 `file send audit info` 是**多行 JSON**、路径在二十余行后的 `"file"` 字段且斜杠转义为 `\/`，故先聚成**事件块**再归一斜杠匹配——先按关键字筛行会把路径行丢掉，告警不可归因即静默判过。`--marker` **不得为空串**（空串匹配一切，会把背景噪声全归因本批）。ZS 的 `reportFileSend` 行不含路径也无 request ID，**不可归因**，只作背景计数。缺省 `_probe-` 标记无法区分**并发**的另一批次探针（本工作流批次串行、副本用后即删），并发跑批须用 `--marker` 指定本批唯一目录。
 
 **渲染闸门**：须用户显式设 `ARCHIFY_RENDER_APPROVED=1`，未设则三个脚本拒绝渲染（CLI 均 exit 94；两个 .py 内部抛 RuntimeError，在渲染调用点捕获后干净退出，不抛 traceback）。agent 不得自行设置；`dlp_watch.py` 也不自行授予，只透传已有环境。闸门是互锁，不是解决方案。
 
@@ -73,9 +75,9 @@ ARCHIFY_RENDER_APPROVED=1 python3 <skill-dir>/scripts/dlp_watch.py \
 - 不保证「一切请求零出站」——WebRTC、非代理感知的组件或系统级流量可能绕过；`127.0.0.1:1` 若被本机代理占用，请求会被真实转发（用前先确认该端口无监听）。
 - 要**证明**零外联，须在实际网络隔离/受控环境里做流量观测（抓包或出站日志）；未做观测时该项结论只能记「待人工验证」，不得写成已验证的零出站。
 - **禁 `--host-resolver-rules="MAP * ~NOTFOUND"`**——解析/连接尝试本身仍被零信任客户端捕获（2026-11-27 用户纠正，旧口径已废弃）。
-- 回环供页时 bypass **必须窄化**为 `--proxy-bypass-list=127.0.0.1:<本次随机端口>`，不得与 `<-loopback>` 并存（并存会破坏出站封死）；`loopback_serve.chrome_args(..., bypass=...)` 已按此实现，禁手改回宽放行。
+- 回环供页时 bypass 传 `--proxy-bypass-list=127.0.0.1:<本次随机端口>`（`loopback_serve.chrome_args(..., bypass=...)` 已按此实现，禁手改回宽放行）。**注意**：该写法替换掉了 `<-loopback>`，Chromium 的隐式回环例外随之恢复，放行的不止本次端口而是全部回环地址；外部出站仍封死，故离线保真口径不变。改成 `<-loopback>;<addr>` 组合的浏览器实际语义**未经实测**，未实测禁改（改错会把自己的供页端口也吞进黑洞）。
 
-measure_iframe_height.sh / measure_shell_bottoms.py / audit_iframe_overflow.py 已经 `loopback_serve` 内置断网参数全套 + 回环供页 + 闸门。手动 Chrome 截图/渲染验证时同样全套带上，且**同样禁直开本地文件**——手动验证也须走回环供页并经 dlp_watch.py。
+measure_iframe_height.sh / measure_shell_bottoms.py / audit_iframe_overflow.py 已经 `loopback_serve` 内置断网参数全套 + 回环供页 + 闸门。手动 Chrome 截图/渲染验证时同样全套带上，且**同样禁直开本地文件**——手动验证也须走回环供页并经 dlp_watch.py。**手动命令同样禁把 `--user-data-dir` 指向仓库/交付目录内**（Chrome 自身 profile I/O 会被判审计，见上文 18:08 实证）；不设该参数即用默认 profile。
 
 ## 离线化后验证
 

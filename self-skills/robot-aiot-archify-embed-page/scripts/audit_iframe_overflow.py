@@ -18,12 +18,15 @@ reader-area 不饱和类，禁改 height」警示随建议值输出。
 
 用法: python3 audit_iframe_overflow.py [页面.html ...] [--glob '*.html']
        [--wrapper-width 1240] [--wrapper-height 2000] [--require-pages]
+       [--serve-root DIR]
 缺省审计 cwd 下 glob（排除 archify-*.html 自身）。wrapper 尺寸默认 1240x2000 为 handbook 实测参考，
 按真实壳内宽调整。环境变量 CHROME_PATH 覆盖系统 Chrome。
 渲染经**回环 HTTP 供页**（loopback_serve）：Chrome 不打开本地文件，避开零信任
 file_send_limit 触发点；wrapper 与页面同源故 contentDocument 直读，无跨源本地读 flag；
-外部出站仍代理黑洞封死，bypass 只放行自己的回环端口。须用户显式设
-ARCHIFY_RENDER_APPROVED=1，批次经 dlp_watch.py 执行（offline-env.md）。
+外部出站仍代理黑洞封死（bypass 的隐式回环例外边界见 loopback_serve.chrome_args）。
+供页根按页面自身 `../` 引用自动扩（serve_root_for），探针副本写独立临时目录经
+/__probe__/ 前缀同源供给——交付目录只读也能跑，且绝不覆盖/删除用户文件。
+须用户显式设 ARCHIFY_RENDER_APPROVED=1，批次经 dlp_watch.py 执行（offline-env.md）。
 --require-pages（交付必检）：指定页不存在或 glob 零匹配记 ERROR 并 exit 1，不得空扫描判过；
 未声明时仍记 SKIP 且 exit 0（须人工判 N/A 依据）。
 必检模式下「页存在但无 iframe」记 WARN（不改 exit code，母页可能本就无产物），
@@ -46,13 +49,16 @@ import sys
 from pathlib import Path
 
 from loopback_serve import (
+    PROBE_PREFIX,
     chrome_args,
     ensure_readable,
     local_server,
     page_url,
     probe_copy,
+    rel_src,
     require_approval,
     run_chrome,
+    serve_root_for,
 )
 
 WRAPPER = """<!doctype html><html><head><meta charset="utf-8"><style>
@@ -82,24 +88,27 @@ setTimeout(go,7000);
 </script></body></html>"""
 
 
-def audit(page, width, height):
+def audit(page, width, height, serve_root=None):
     """经回环 HTTP 供页审计（Chrome 不打开本地文件，避开 file_send_limit 触发点）。
 
-    wrapper 副本写进页面同目录并同源供给，iframe src 用相对名 → 同源，
-    contentDocument 直读，无需跨源本地读 flag。
+    供页根由 serve_root_for 解析（覆盖页面自身的 `../` 上级引用，否则 404 错误文档
+    会被当正常页）；探针副本写独立临时目录、经 /__probe__/ 前缀同源供给，故交付目录
+    只读也能跑、且绝不覆盖用户文件。iframe src 用根相对 URL（编码 + 转义），
+    与供页根同源 → contentDocument 直读，无需跨源本地读 flag。
     """
     require_approval()
     src = Path(page).resolve()
+    root = Path(serve_root).resolve() if serve_root else serve_root_for(src)
     wrapper = (
-        WRAPPER.replace("__SRC__", src.name)
+        WRAPPER.replace("__SRC__", rel_src(src, root))
         .replace("__W__", str(width))
         .replace("__H__", str(height))
     )
-    with probe_copy(src.parent, "_probe-overflow", wrapper) as wp:
-        with local_server(src.parent) as port:
+    with probe_copy("_probe-overflow", wrapper) as wp:
+        with local_server(root, probe_dir=wp.parent) as port:
             r = run_chrome(
                 chrome_args(width + 40, height, 12000, bypass=f"127.0.0.1:{port}")
-                + ["--dump-dom", page_url(port, wp.name)],
+                + ["--dump-dom", page_url(port, PROBE_PREFIX + wp.name)],
                 240,
             )
     return parse_dump(r.stdout, r.stderr)
@@ -167,6 +176,11 @@ def main():
     ap.add_argument("--wrapper-width", type=int, default=1240)
     ap.add_argument("--wrapper-height", type=int, default=2000)
     ap.add_argument(
+        "--serve-root",
+        default=None,
+        help="显式供页根（缺省按页面自身 ../ 引用自动扩根）；嵌套 iframe 内部的 ../ 须显式指定",
+    )
+    ap.add_argument(
         "--require-pages",
         action="store_true",
         help="必检模式：指定页不存在或 --glob 零匹配按错误处理（exit 1），不得空扫描判过",
@@ -202,7 +216,7 @@ def main():
             bad += 1
             continue
         try:
-            rows = audit(page, args.wrapper_width, args.wrapper_height)
+            rows = audit(page, args.wrapper_width, args.wrapper_height, args.serve_root)
         except RuntimeError as e:
             print(f"[ERROR] {e}")
             return 94

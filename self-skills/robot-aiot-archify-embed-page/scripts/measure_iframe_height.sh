@@ -12,7 +12,9 @@
 # 依赖: 系统 Chrome（CHROME_PATH 可覆盖）、python3 + PIL + numpy + 同目录 loopback_serve.py
 # 渲染经回环 HTTP 供页：Chrome 不打开本地文件，避开零信任 file_send_limit 触发点；
 # wrapper 与 artifact 同源故 contentDocument 直读，无跨源本地读 flag；外部出站仍代理黑洞
-# 封死，bypass 只放行自己的回环端口。须用户显式设 ARCHIFY_RENDER_APPROVED=1，
+# 封死（bypass 的隐式回环例外边界见 loopback_serve.chrome_args）。供页根按 artifact 自身
+# ../ 引用自动扩（serve_root_for）；探针副本写独立临时目录经 /__probe__/ 前缀同源供给，
+# 交付目录只读也能跑、绝不覆盖用户文件。须用户显式设 ARCHIFY_RENDER_APPROVED=1，
 # 批次经 dlp_watch.py 执行（references/offline-env.md）。
 # exit: 0=成功 90=Chrome缺失 91=文件缺失/不可读 92=截图/探针失败 93=须人工定高 94=未获渲染授权
 set -u
@@ -40,11 +42,12 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, os.environ["SKILL_SCRIPTS"])
-from loopback_serve import (chrome_args, local_server, page_url, probe_copy,
-                            require_approval, run_chrome)
+from loopback_serve import (PROBE_PREFIX, chrome_args, local_server, page_url,
+                            probe_copy, rel_src, require_approval, run_chrome,
+                            serve_root_for)
 
 src = os.path.abspath(os.environ["SRC"])
-root = os.path.dirname(src); name = os.path.basename(src)
+root = str(serve_root_for(src))
 width = int(os.environ["WIDTH"]); maxh = int(os.environ["MAXH"])
 out = os.environ["OUT"]
 keep = not out.startswith("/tmp/measure_iframe_")
@@ -59,7 +62,7 @@ def probe(shell_h):
 html,body{{margin:0;padding:0;background:#fff}}
 iframe{{width:{width}px;height:{shell_h}px;border:0;display:block}}
 </style></head><body>
-<iframe id="f" src="{name}"></iframe>
+<iframe id="f" src="{rel_src(src, root)}"></iframe>
 <pre id="res">PENDING</pre>
 <script>
 function report() {{
@@ -74,11 +77,11 @@ function report() {{
 document.getElementById('f').addEventListener('load', function() {{ setTimeout(report, 1200); }});
 setTimeout(report, 4000);
 </script></body></html>"""
-    with probe_copy(root, "_probe-height", wrapper) as wp:
-        with local_server(root) as port:
+    with probe_copy("_probe-height", wrapper) as wp:
+        with local_server(root, probe_dir=wp.parent) as port:
             r = run_chrome(
                 chrome_args(width + 40, shell_h, 9000, bypass=f"127.0.0.1:{port}")
-                + ["--dump-dom", page_url(port, wp.name)], 180)
+                + ["--dump-dom", page_url(port, PROBE_PREFIX + wp.name)], 180)
     m = re.search(r'<pre id="res">RESULT::([^<]*)</pre>', r.stdout)
     if not m:
         print(f"[FATAL] 探针无输出（shell_h={shell_h}）\n{r.stdout[-400:]}\n{r.stderr[-400:]}", file=sys.stderr)
@@ -86,7 +89,7 @@ setTimeout(report, 4000);
     txt = m.group(1)
     if txt == "NO_ACCESS":
         print("[FATAL] 跨源拒绝：wrapper 与 artifact 应同源（同一回环端口），"
-              "检查供页根是否为 artifact 父目录、iframe src 是否为相对名", file=sys.stderr)
+              "检查供页根是否覆盖 artifact 及其 ../ 资源、iframe src 是否为根相对 URL", file=sys.stderr)
         sys.exit(92)
     return dict((k, int(v)) for k, v in (p.split("=") for p in txt.split()))
 
@@ -138,11 +141,11 @@ def shoot(iframe_h):
     wrapper = f"""<!doctype html><html><head><meta charset="utf-8"><style>
 html,body{{margin:0;padding:0;background:#fff}}
 iframe{{width:{width}px;height:{iframe_h}px;border:0;display:block}}
-</style></head><body><iframe src="{name}"></iframe></body></html>"""
-    with probe_copy(root, "_probe-verify", wrapper) as wp:
-        with local_server(root) as port:
+</style></head><body><iframe src="{rel_src(src, root)}"></iframe></body></html>"""
+    with probe_copy("_probe-verify", wrapper) as wp:
+        with local_server(root, probe_dir=wp.parent) as port:
             cmd = (chrome_args(width + 40, vh, 6000, bypass=f"127.0.0.1:{port}")
-                   + [f"--screenshot={out}", page_url(port, wp.name)])
+                   + [f"--screenshot={out}", page_url(port, PROBE_PREFIX + wp.name)])
             for attempt in range(3):
                 r = run_chrome(cmd, 180)
                 if r.returncode == 0 and os.path.exists(out):
