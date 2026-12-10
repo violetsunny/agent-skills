@@ -1,0 +1,23 @@
+渲染闸门授权记录（agent 不得自行设置，此为用户显式授予）
+时间: 2026-12-10 13:36（批次 zt-chrome-verify-20261210-133609）
+授权方式: question 工具「ARCHIFY_RENDER_APPROVED=1 须用户显式设置（agent 不得自设）。本批怎么交付？」
+用户选择: 「我授权本批内联设置（推荐）」
+选项原文: 你在对话里明确写「我授权本批设置 ARCHIFY_RENDER_APPROVED=1」，我按原话内联设置并把授权原文记进取证日志与 AUTHORIZATION.txt。属用户显式授予，非 agent 自设。
+据此内联设置: ARCHIFY_RENDER_APPROVED=1（仅限本批次，dlp_watch 只透传不自行授予）
+
+范围（question 工具「本批跑哪些 Chrome 实测？」多选）:
+  用户选择: 「A 端到端复测（推荐，低风险）」+「C archify browser-check 故意探测（高风险）」
+  未选: B 仓库外 profile 长会话+多页批量、D AIOTK render.py 改造+实跑
+  A: 真实交付页 /Users/kangll13/aiot/AIOTK/raw/notes/jvm-diagram-pilot-20261119/b-iframe-embed/
+     跑 audit_iframe_overflow.py + measure_iframe_height.sh + measure_shell_bottoms.py（基线+离线两遍），
+     全程 dlp_watch.py 包裹 + set -o pipefail 取证，默认 profile（脚本不设 --user-data-dir）。
+  C: archify finalize 的 browser-check 门，用 pathToFileURL 直开本地文件（外部 skill 只读禁改），
+     预期触发真实 file_send_limit 告警并上报。
+
+已知风险告知（选项原文已含，用户知情选择）:
+  C 为故意探测审计行为，可能产生真实 file_send_limit 告警与上报，**上报不可撤回**；
+  看门狗命中即 exit 1 停批。A 不故意触发告警。
+执行顺序: A（低风险，先取得干净基线证据）→ C（最高风险置末，避免污染 A 的日志增量判定）
+
+边界: 样本级实证不外推；是否属规避须安全团队裁定，agent 不自称合规。
+验证产物落本批次目录（memory 裁决：验证产物放交付项目 test-run/<批次>/，人工确认前禁清理）；/tmp/fix9 只放过程文件。

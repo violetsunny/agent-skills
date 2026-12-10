@@ -1,0 +1,5 @@
+=== dlp_watch 自检通过（增量过滤 4 分支 + 轮转/重写/末行重写/截断核验 + 多行块与跨基线归因 + 路径归因）===
+[dlp_watch] 基线 ES=57666 ZS=8767 行；归因标记=['_probe-', '_chrome-', 'c2-inrepo', 'zt-chrome-verify-20261210-133609']
+[dlp_watch] 执行: cp /private/tmp/fix9/c-workspace/jvm-knowledge-tree.html /Users/kangll13/aiot/java-code/self/gggggggood/agent-skills/test-run/zt-chrome-verify-20261210-133609/c2-inrepo/jvm-knowledge-tree.html
+[dlp_watch] 新增 ES=0 ZS=0；可归因命中=0 背景=0 ZS上报=0(不可归因)
+[dlp_watch] 前提满足：本批零可归因告警。子进程 exit=0

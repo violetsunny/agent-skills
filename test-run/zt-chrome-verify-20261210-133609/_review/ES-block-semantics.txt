@@ -1,0 +1,66 @@
+==================== 内容文件样本 ====================
+[2026-11-17 16:47:29.067] [info] file send audit info:{
+  "hardwareId" : "",
+  "strategyType" : "file_send_limit",
+  "uid" : "",
+  "mac" : "",
+  "list" : [
+    {
+      "processType" : 1,
+      "time" : 1794905249,
+      "behavior" : 1,
+      "appType" : "",
+      "url" : "Google Chrome",
+      "action" : 2,
+      "strategyNum" : "",
+      "text" : "",
+      "screenshotUrls" : [
+
+      ],
+      "process" : "\/Applications\/Google Chrome.app\/Contents\/MacOS\/Google Chrome",
+      "fileList" : [
+        {
+          "md5" : "6922262e9e7c2210a53fe2c96258721d",
+          "file" : "\/Users\/kangll13\/aiot\/AIOTK\/raw\/notes\/LLMentor-handbook\/ch11.html",
+          "bytes" : 22458
+        }
+      ],
+      "appSubType" : "",
+      "appRuleName" : ""
+    }
+  ]
+}
+
+==================== profile样本 ====================
+[2026-12-09 18:05:39.682] [info] file send audit info:{
+  "hardwareId" : "",
+  "strategyType" : "file_send_limit",
+  "uid" : "",
+  "mac" : "",
+  "list" : [
+    {
+      "processType" : 1,
+      "time" : 1796810739,
+      "behavior" : 1,
+      "appType" : "",
+      "url" : "Google Chrome",
+      "action" : 2,
+      "strategyNum" : "",
+      "text" : "",
+      "screenshotUrls" : [
+
+      ],
+      "process" : "\/Applications\/Google Chrome.app\/Contents\/MacOS\/Google Chrome",
+      "fileList" : [
+        {
+          "md5" : "9dda7ee9d785c14dcfaa3253fae345ed",
+          "file" : "\/Users\/kangll13\/aiot\/AIOTK\/validation\/_chrome-uke_ovpj\/Default\/History",
+          "bytes" : 212992
+        }
+      ],
+      "appSubType" : "",
+      "appRuleName" : ""
+    }
+  ]
+}
+

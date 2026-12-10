@@ -1,0 +1,9 @@
+=== dlp_watch 自检通过（增量过滤 4 分支 + 轮转/重写/末行重写/截断核验 + 多行块与跨基线归因 + 路径归因）===
+[dlp_watch] 基线 ES=57662 ZS=8636 行；归因标记=['_probe-', '_chrome-', 'b-iframe-embed']
+[dlp_watch] 执行: python3 /Users/kangll13/aiot/java-code/self/gggggggood/agent-skills/self-skills/robot-aiot-archify-embed-page/scripts/measure_shell_bottoms.py /Users/kangll13/aiot/AIOTK/raw/notes/jvm-diagram-pilot-20261119/b-iframe-embed jvm-knowledge-page --width 1200 --canvas-h 20000 --offline --baseline /Users/kangll13/aiot/java-code/self/gggggggood/agent-skills/test-run/zt-chrome-verify-20261210-133609/_review/A3-shell_bottoms.json --out /Users/kangll13/aiot/java-code/self/gggggggood/agent-skills/test-run/zt-chrome-verify-20261210-133609/_review/A3-offline_bottoms.json --png-dir /Users/kangll13/aiot/java-code/self/gggggggood/agent-skills/test-run/zt-chrome-verify-20261210-133609/_review/A3-bottoms-offline
+jvm-knowledge-page: offline=3336 fallback_baseline=3336 delta=0
+完成 1 页；渲染失败 []；触边 []
+注：delta 为真实字体 vs 旧系统回退基线之差，预期非零（远程字体此前从未加载）
+written /Users/kangll13/aiot/java-code/self/gggggggood/agent-skills/test-run/zt-chrome-verify-20261210-133609/_review/A3-offline_bottoms.json
+[dlp_watch] 新增 ES=0 ZS=0；可归因命中=0 背景=0 ZS上报=0(不可归因)
+[dlp_watch] 前提满足：本批零可归因告警。子进程 exit=0

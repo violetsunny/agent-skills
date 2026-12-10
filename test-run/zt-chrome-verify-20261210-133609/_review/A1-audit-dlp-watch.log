@@ -1,0 +1,9 @@
+=== dlp_watch 自检通过（增量过滤 4 分支 + 轮转/重写/末行重写/截断核验 + 多行块与跨基线归因 + 路径归因）===
+[dlp_watch] 基线 ES=57662 ZS=8618 行；归因标记=['_probe-', '_chrome-', 'b-iframe-embed']
+[dlp_watch] 执行: python3 /Users/kangll13/aiot/java-code/self/gggggggood/agent-skills/self-skills/robot-aiot-archify-embed-page/scripts/audit_iframe_overflow.py /Users/kangll13/aiot/AIOTK/raw/notes/jvm-diagram-pilot-20261119/b-iframe-embed/jvm-knowledge-page.html --require-pages
+/Users/kangll13/aiot/AIOTK/raw/notes/jvm-diagram-pilot-20261119/b-iframe-embed/jvm-knowledge-page.html :: jvm-knowledge-tree.html
+    innerW=1159 innerH=2678 artScrollH=2678 artScrollW=1159 overflowY=+0 overflowX=+0  [OK]
+
+合计溢出/错误数: 0 | 待人工裁决 WARN: 0
+[dlp_watch] 新增 ES=0 ZS=0；可归因命中=0 背景=0 ZS上报=0(不可归因)
+[dlp_watch] 前提满足：本批零可归因告警。子进程 exit=0

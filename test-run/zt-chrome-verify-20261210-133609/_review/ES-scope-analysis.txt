@@ -1,0 +1,42 @@
+总事件块=3948  file_send_audit块=1340  open_file块=2608
+截断块=0
+
+=== file_send_limit 路径前 6 段分布 ===
+  1060  /Users/kangll13/aiot/AIOTK/raw
+   245  /Users/kangll13/aiot/AIOTK/validation
+     2  /Users/kangll13/Downloads/frontweb-aigc-translate-extension (1).zip
+     2  /Users/kangll13/Downloads/chrome_plugin_iflow_robot_config/manifest.json
+     2  /Users/kangll13/Downloads/chrome_plugin_iflow_robot_config/content.js
+     2  /Users/kangll13/Downloads/chrome_plugin_iflow_robot_config/styles.css
+     2  /Users/kangll13/Downloads/chrome_plugin_iflow_robot_config/16.png
+     2  /Users/kangll13/Downloads/chrome_plugin_iflow_robot_config/48.png
+     2  /Users/kangll13/Downloads/chrome_plugin_iflow_robot_config/128.png
+     1  /Users/kangll13/Downloads/Java基础（Java 知识点整理）.docx
+     1  /Users/kangll13/Downloads/Java基础（Java 知识点整理）.md
+     1  /Users/kangll13/Downloads/分布式框架（架构、中间件与基础设施知识点整理）.docx
+
+=== file_send_limit 进程分布 ===
+  1255  /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+     3  /private/var/folders/_b/9wykrll153gbd1tglrh4k0fw0000gr/X/com.google.Chrome.code_sign_clone/code_sign_clone.Tamq15/Google Chrome.app.bundle/Contents/MacOS/Google Chrome
+     3  /private/var/folders/_b/9wykrll153gbd1tglrh4k0fw0000gr/X/com.google.Chrome.code_sign_clone/code_sign_clone.9Ci1io/Google Chrome.app.bundle/Contents/MacOS/Google Chrome
+     3  /private/var/folders/_b/9wykrll153gbd1tglrh4k0fw0000gr/X/com.google.Chrome.code_sign_clone/code_sign_clone.zvasM7/Google Chrome.app.bundle/Contents/MacOS/Google Chrome
+     3  /private/var/folders/_b/9wykrll153gbd1tglrh4k0fw0000gr/X/com.google.Chrome.code_sign_clone/code_sign_clone.uDgJbm/Google Chrome.app.bundle/Contents/MacOS/Google Chrome
+     2  /private/var/folders/_b/9wykrll153gbd1tglrh4k0fw0000gr/X/com.google.Chrome.code_sign_clone/code_sign_clone.zSiUuR/Google Chrome.app.bundle/Contents/MacOS/Google Chrome
+     2  /private/var/folders/_b/9wykrll153gbd1tglrh4k0fw0000gr/X/com.google.Chrome.code_sign_clone/code_sign_clone.54RzPV/Google Chrome.app.bundle/Contents/MacOS/Google Chrome
+     2  /private/var/folders/_b/9wykrll153gbd1tglrh4k0fw0000gr/X/com.google.Chrome.code_sign_clone/code_sign_clone.7YKXAQ/Google Chrome.app.bundle/Contents/MacOS/Google Chrome
+
+=== java-code / agent-skills 命中 ===
+java-code = 0
+agent-skills = 0
+
+=== AIOTK/raw 下被 send 审计的内容文件样本（非 profile，前 8）===
+     8  /Users/kangll13/aiot/AIOTK/raw/notes/LLMentor-handbook/ch11.html
+    24  /Users/kangll13/aiot/AIOTK/raw/notes/LLMentor-handbook/assets/style.css
+    18  /Users/kangll13/aiot/AIOTK/raw/notes/LLMentor-handbook/assets/handbook.js
+     1  /Users/kangll13/aiot/AIOTK/raw/notes/LLMentor-handbook/validation/ch11-map-before.png
+     6  /Users/kangll13/aiot/AIOTK/raw/notes/LLMentor-handbook/ch05.html
+     1  /Users/kangll13/aiot/AIOTK/raw/notes/LLMentor-handbook/validation/ch05-map-after.png
+     8  /Users/kangll13/aiot/AIOTK/raw/notes/LLMentor-handbook/ch15.html
+     4  /Users/kangll13/aiot/AIOTK/raw/notes/LLMentor-handbook/ch06-4.html
+AIOTK/raw 非 profile 路径合计 = 915
+AIOTK/validation profile 路径合计 = 244

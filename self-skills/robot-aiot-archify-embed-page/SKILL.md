@@ -44,7 +44,7 @@ docx 用 `textutil -convert txt -output <tmp> <file.docx>`；md 直接读。定�
 
 按 archify SKILL.md 原生流程：选 type → 写 candidate.json（`meta.locale` 跟随材料语言）→ `finalize <type>` 过 validate/deliver/check/browser-check 四门。非零退出不是成功，按 archify 修复流程处理。
 
-**browser-check 门不在本 skill 闸门与看门狗覆盖范围内**：archify 的 `visual-check-browser.mjs` 用 `pathToFileURL(artifactPath)` 以本地文件协议直开产物（外部 skill 只读，**禁改**），不经 `loopback_serve` 回环供页、不查 `ARCHIFY_RENDER_APPROVED`。故跑 `finalize` 前须向用户显式说明该门会直开本地文件（即 `file_send_limit` 触发点）并取得授权，且整条 `finalize` 命令经 `dlp_watch.py --marker <交付目录名> -- ...` 执行以核查告警；未授权或未包裹时该门记**「未覆盖」**，不得宣称零告警。`type=explainer` 且未显式要求 browser-check 时 archify 不启浏览器（`finalize.mjs` 的 `needsBrowser = type !== 'explainer' || browserCheck`），可避开该触发点。
+**browser-check 门不在本 skill 闸门与看门狗覆盖范围内**：archify 的 `visual-check-browser.mjs` 用 `pathToFileURL(artifactPath)` 以本地文件协议直开产物（外部 skill 只读，**禁改**），不经 `loopback_serve` 回环供页、不查 `ARCHIFY_RENDER_APPROVED`。故跑 `finalize` 前须向用户显式说明该门会直开本地文件（即 `file_send_limit` 触发点）并取得授权，且整条 `finalize` 命令经 `dlp_watch.py --marker <交付目录名> -- ...` 执行以核查告警；未授权或未包裹时该门记**「未覆盖」**，不得宣称零告警。`type=explainer` 且未显式要求 browser-check 时 archify 不启浏览器（`finalize.mjs:1019` 的 `needsBrowser = type !== 'explainer' || browserCheck`），可避开该触发点。**反面同样须记**：`tree`/`workflow`/`architecture` 等**非 explainer 类型即使不加 `--browser-check` 也必启浏览器**（同一表达式），故**省略该 flag 不能避开触发点**，只有 `type=explainer` 且未显式要求时才不启。另有独立 `archify browser-check <artifact> [--out-dir DIR]` 命令同样直开本地文件、同样不查闸门，`--out-dir` 可把回执重定向出产物目录（`browser-evidence.mjs:156`）。
 
 **嵌入场景选型与预检先读 `references/archify-gate-fixes.md`**：优先 workflow/architecture；tree 在 3.2.0 下视口拉伸禁默认用于嵌入；dataflow 异常高画布回落 workflow；timeline 强制 ISO 日期=编造陷阱；return/error 边不写 route；col≤5、canvas≤1240 写 candidate 前预检。
 
