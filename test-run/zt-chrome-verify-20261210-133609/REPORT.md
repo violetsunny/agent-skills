@@ -167,7 +167,10 @@ C3 才是有效对照（产物在 `AIOTK/raw`，与 915 条历史内容告警同
 
 - 本批证据、`/tmp/fix9/`、`/private/tmp/fix9/c-workspace/`、`<批次>/c2-inrepo/` **人工确认前禁清理**（memory 裁决）。
 - **未改 AIOTK 任何文件**（C3 用 `--out-dir` 重定向回执；C/C2 用复制品）。
-- 仓库改动：`SKILL.md`、`references/offline-env.md` 两个**已跟踪**文件（3+/1−，**尚未提交，待授权**）；
-  新增 `test-run/zt-chrome-verify-20261210-133609/`（未跟踪，本批证据）。
+- 仓库改动**已提交 `424aa111`**（用户授权：2 文档文件 + 证据目录**全部入库**）：`SKILL.md`、
+  `references/offline-env.md`（3+/1−）+ 本批次 23 文件，合计 **25 文件 19456+/1−**；
+  三行 message 字符数 124/10/790（限 200/—/1000），secret 扫描 **0 命中**，
+  入库 HTML 产物自动加载型外联 **0**（4 处外链均为 `<a target="_blank">` 导航锚点，字体内嵌）。
+  提交后 `git status` clean、`ahead origin/main 17`、**未 push**（用户人工执行）。
 - 运行时 `~/.agents/skills/robot-aiot-archify-embed-page/` 已同步至上述改动，零漂移。
 
