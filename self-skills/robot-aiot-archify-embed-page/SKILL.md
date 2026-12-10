@@ -25,7 +25,7 @@ exit≠0 立即中止，不得降级、不得跳过。脚本校验 `~/.agents/sk
 - **重建模式**：替换已被引用的既有页面（原地覆盖、全章 verbatim 移植、锚点保留、量化验收）。先读 `references/rebuild-mode.md` 再动手，主流程第 3/5/6 步以该文件为准。
 - **拆分模式**：长章拆概览+子页家族，或新文档体量≈整章新建家族。先读 `references/split-mode.md` 再动手，与重建模式约束叠加生效。
 - **单文件自包含**：用户明确要求时不走 iframe，改走 `references/variants.md` 静态 SVG 移植路线。
-- **公司受限网络**：禁任何自动外联**上传**文件；依赖与字体的下载类自动安装允许（precheck git clone/npx、embed_fonts.py urllib）。交付页渲染期自动加载型外联必须为 0。**任何 Chrome 渲染（含手动截图）禁直开本地文件**——零信任 `file_send_limit` 的触发点是「审计浏览器打开本地文件」这一动作，与是否外联无关，代理黑洞对它零效果；一律经 `scripts/loopback_serve.py` 回环 HTTP 供页，批次经 `scripts/dlp_watch.py` 执行并核查日志零可归因新增，且须用户显式设 `ARCHIFY_RENDER_APPROVED=1`（agent 不得自行设置，看门狗也不自行授予）。字体保真、断网参数、告警机制与证据边界见 `references/offline-env.md`。
+- **公司受限网络**：禁任何自动外联**上传**文件；依赖与字体的下载类自动安装允许（precheck git clone/npx、embed_fonts.py urllib）。交付页渲染期自动加载型外联必须为 0。**任何 Chrome 渲染（含手动截图）禁直开本地文件**——零信任 `file_send_limit` 的触发点是「审计浏览器打开本地文件」这一动作，与是否外联无关，代理黑洞对它零效果；一律经 `scripts/loopback_serve.py` 回环 HTTP 供页，批次经 `scripts/dlp_watch.py` 执行并核查日志零可归因新增，且须用户显式设 `ARCHIFY_RENDER_APPROVED=1`（agent 不得自行设置，看门狗也不自行授予）。字体保真、断网参数、告警机制与证据边界见 `references/offline-env.md`。**用本 skill 渲染项目页时，项目自有渲染脚本若把 Chrome profile 建在受监控源码树内（如 `<repo>/validation/_chrome-*`）须先改造再渲染**：profile 移系统临时目录（保留隔离 + `TemporaryDirectory` 自动清理）或去 `--user-data-dir` 用默认 profile，交付内容仍回环供页、监控可见性不变（卫生整改非规避）；改后必经 `dlp_watch.py` 实测、命中即停批不宣称成功。诊断 / 改造模式 / 不变量 / 验证 / 禁令见 offline-env.md「项目渲染脚本合规改造」。
 
 ## 路线边界
 

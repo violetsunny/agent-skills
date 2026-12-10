@@ -22,7 +22,7 @@ delta 为真实字体 vs 旧系统回退基线之差，预期非零（远程字�
 未获用户渲染授权 → exit 94（干净拦停，不启 Chrome）。
 环境变量 CHROME_PATH 覆盖系统 Chrome。依赖 PIL。
 渲染经**回环 HTTP 供页**（loopback_serve）：Chrome 不打开本地文件，避开零信任
-file_send_limit 触发点；外部出站仍代理黑洞封死（bypass 的隐式回环例外边界见
+file_send_limit 触发点；外部出站仍代理黑洞封死（bypass 窄化口径见
 loopback_serve.chrome_args）。供页根按各页自身 `../` 引用自动向上扩（serve_root_for），
 页面 URL 用相对供页根的路径，故上级目录资源不再 404。
 须用户显式设 ARCHIFY_RENDER_APPROVED=1，批次经 dlp_watch.py 执行（offline-env.md）。

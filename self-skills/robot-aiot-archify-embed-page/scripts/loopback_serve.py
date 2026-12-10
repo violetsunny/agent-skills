@@ -85,16 +85,17 @@ def ensure_readable(path):
 def chrome_args(width, height, budget, bypass=None):
     """核心 Chrome 参数：代理黑洞 + 后台联网关闭。禁加跨源本地读 flag。
 
-    缺省 `<-loopback>` 表示连回环也走代理黑洞。传入 bypass 时该 token 被替换掉，
-    Chromium 的**隐式回环例外**随之恢复：放行的不止列出的端口，而是全部回环地址。
-    外部出站仍被封死（黑洞只作用于非回环），故离线保真口径不变；但「只窄化放行
-    自己的端口」这一说法不成立。收紧为 `<-loopback>;<addr>` 的浏览器实际语义
-    **未经 Chrome 实测**，改错会让自己的供页端口也被黑洞吞掉（页面 404 被当正常页），
-    故保持现状并登记为待验证边界，须用户授权后实测再改。
+    缺省 `<-loopback>` 表示连回环也走代理黑洞。传入 bypass（本次供页端口）时输出
+    `<-loopback>;<addr>` 组合：保留回环黑洞、只额外放行本次端口。2026-12-10 受控实测
+    确认该组合下本次端口可达、另一回环端口仍被黑洞吞掉、外部出站仍封死，故真正只窄化
+    放行自己的端口。旧「只列端口」写法会替换掉 `<-loopback>`、恢复 Chromium 隐式回环
+    例外（放行全部回环地址，比必要更宽），已废弃。不传 bypass 则连自己的供页端口也被吞
+    （页面加载不到），故回环供页必须传 bypass。
     """
 
     offline = [a for a in OFFLINE if not a.startswith("--proxy-bypass-list=")]
-    offline.append("--proxy-bypass-list=" + (bypass if bypass else "<-loopback>"))
+    bypass_list = f"<-loopback>;{bypass}" if bypass else "<-loopback>"
+    offline.append("--proxy-bypass-list=" + bypass_list)
     return [
         CHROME,
         "--headless",

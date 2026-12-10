@@ -12,7 +12,7 @@
 # 依赖: 系统 Chrome（CHROME_PATH 可覆盖）、python3 + PIL + numpy + 同目录 loopback_serve.py
 # 渲染经回环 HTTP 供页：Chrome 不打开本地文件，避开零信任 file_send_limit 触发点；
 # wrapper 与 artifact 同源故 contentDocument 直读，无跨源本地读 flag；外部出站仍代理黑洞
-# 封死（bypass 的隐式回环例外边界见 loopback_serve.chrome_args）。供页根按 artifact 自身
+# 封死（bypass 窄化口径见 loopback_serve.chrome_args）。供页根按 artifact 自身
 # ../ 引用自动扩（serve_root_for）；探针副本写独立临时目录经 /__probe__/ 前缀同源供给，
 # 交付目录只读也能跑、绝不覆盖用户文件。须用户显式设 ARCHIFY_RENDER_APPROVED=1，
 # 批次经 dlp_watch.py 执行（references/offline-env.md）。

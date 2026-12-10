@@ -54,8 +54,8 @@
   零信任渲染前提（loopback_serve.py / dlp_watch.py / 三个渲染脚本）：源码不得含本地文件协议
     URL 与跨源本地读 flag（Chrome 打开本地文件即触发 file_send_limit，代理黑洞零效果）；
     不得设 --user-data-dir（profile 落仓库/交付目录内时 Chrome 自身 profile I/O 同样被判审计）；
-    回环 URL 形如 http://127.0.0.1:<port>/<name>；bypass 窄化为指定端口且不与 <-loopback>
-    并存、外部出站仍黑洞；local_server 真实供页、退出即关、probe_copy 副本即删；
+    回环 URL 形如 http://127.0.0.1:<port>/<name>；bypass 以 <-loopback>;<addr> 组合窄化
+    （只放行本次端口、另一回环端口仍被吞）、外部出站仍黑洞；local_server 真实供页、退出即关、probe_copy 副本即删；
     未获用户显式授权时闸门拒绝渲染，两个 .py 干净拦停 exit 94（不抛 traceback、不启 Chrome）；
     三个渲染入口均**实际调用**闸门与回环供页（静态守卫，仅 import 不算接上）；
     看门狗增量过滤四分支（基线/轮转/无基线/不可读）、按路径归因排除背景噪声、
@@ -2524,8 +2524,8 @@ def _(root):
     assert "--proxy-bypass-list=<-loopback>" in a, a
     assert CROSS_ORIGIN_FLAG not in a, a
     b = L.chrome_args(1200, 800, 6000, bypass="127.0.0.1:54321")
-    assert "--proxy-bypass-list=127.0.0.1:54321" in b, b
-    assert "--proxy-bypass-list=<-loopback>" not in b, b
+    assert "--proxy-bypass-list=<-loopback>;127.0.0.1:54321" in b, b
+    assert "--proxy-bypass-list=127.0.0.1:54321" not in b, b
     assert "--proxy-server=127.0.0.1:1" in b, b
 
 

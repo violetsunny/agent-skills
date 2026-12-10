@@ -23,7 +23,7 @@ reader-area 不饱和类，禁改 height」警示随建议值输出。
 按真实壳内宽调整。环境变量 CHROME_PATH 覆盖系统 Chrome。
 渲染经**回环 HTTP 供页**（loopback_serve）：Chrome 不打开本地文件，避开零信任
 file_send_limit 触发点；wrapper 与页面同源故 contentDocument 直读，无跨源本地读 flag；
-外部出站仍代理黑洞封死（bypass 的隐式回环例外边界见 loopback_serve.chrome_args）。
+外部出站仍代理黑洞封死（bypass 窄化口径见 loopback_serve.chrome_args）。
 供页根按页面自身 `../` 引用自动扩（serve_root_for），探针副本写独立临时目录经
 /__probe__/ 前缀同源供给——交付目录只读也能跑，且绝不覆盖/删除用户文件。
 须用户显式设 ARCHIFY_RENDER_APPROVED=1，批次经 dlp_watch.py 执行（offline-env.md）。
