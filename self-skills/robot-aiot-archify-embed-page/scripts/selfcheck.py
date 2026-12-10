@@ -2996,6 +2996,54 @@ def _(root):
     assert L.rel_src(root / "sub" / "x.html", root) == "/sub/x.html"
 
 
+@case(
+    "zerotrust: rel_src 与 serve_root_for 符号链接命名空间一致（否则 iframe 404 静默判过）"
+)
+def _(root):
+    import loopback_serve as L
+
+    real = root / "real"
+    (real / "sub").mkdir(parents=True)
+    page = real / "sub" / "x.html"
+    page.write_text('<link href="../assets/a.css">', encoding="utf-8")
+    alias = root / "alias"
+    alias.symlink_to(real, target_is_directory=True)
+    apage = alias / "sub" / "x.html"
+    sr = L.serve_root_for(apage)
+    got = L.rel_src(apage, sr)
+    assert got == "/sub/x.html", (
+        f"符号链接根下 rel_src 产出 {got!r}：serve_root_for 已 resolve 而 page 未 resolve，"
+        "relpath 跨命名空间产出 ../ 前缀，浏览器归一后 404 错误文档被当正常页"
+    )
+
+
+@case("zerotrust: bottoms 符号链接根下不得崩溃（须走到闸门 exit 94）")
+def _(root):
+    real = root / "real"
+    deep = real / "sub" / "deep"
+    deep.mkdir(parents=True)
+    (deep / "pg.html").write_text(
+        '<link href="../../assets/a.css"><p>x</p>', encoding="utf-8"
+    )
+    alias = root / "alias"
+    alias.symlink_to(real, target_is_directory=True)
+    env = dict(os.environ)
+    env.pop(APPROVAL_ENV, None)
+    r = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPTS / "measure_shell_bottoms.py"),
+            str(alias / "sub" / "deep"),
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    out = r.stdout + r.stderr
+    assert r.returncode == 94, (r.returncode, out)
+    assert "ValueError" not in out and "Traceback" not in out, out
+
+
 @case("zerotrust: 三入口实际接上供页根解析与探针 URL（静态守卫）")
 def _(root):
     for name in (

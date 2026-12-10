@@ -15,11 +15,15 @@
 - 代理黑洞——只管网络层，本审计在文件/进程层。
 - 隔离 profile + 禁扩展、裁剪 dump-dom 导出形状、去跨源本地读 flag——三项重设计后当天仍 727 次打开文件、301 条审计、301 次上报成功（HTTP 200）。
 
-**修复 = 回环 HTTP 供页**（`scripts/loopback_serve.py`，三个渲染脚本共用，禁各自复制）：页面与 iframe 资源由仅绑定 `127.0.0.1` 的一次性静态服务（随机端口）经 HTTP 供给，Chrome 不再打开本地文件；文件读取发生在 python 进程，客户端对进程文件访问的可见性不变，**监控不被关闭、不被致盲**。wrapper 与 artifact 同源 → `contentDocument` 直读，**不再需要跨源本地读 flag**。外部出站仍代理黑洞封死。bypass 缺省 `<-loopback>`（连回环也走黑洞）；传入本次端口时该 token 被替换，Chromium 的**隐式回环例外**随之恢复——放行的不止本次端口而是全部回环地址，故「只窄化放行自己的端口」这一旧说法不成立（外部出站仍封死，离线保真口径不变）。收紧为 `<-loopback>;<addr>` 的浏览器实际语义**未经 Chrome 实测**，改错会让自己的供页端口也被黑洞吞掉（404 错误文档被当正常页），故保持现状并登记为待验证边界。
+**修复 = 回环 HTTP 供页**（`scripts/loopback_serve.py`，三个渲染脚本共用，禁各自复制）：页面与 iframe 资源由仅绑定 `127.0.0.1` 的一次性静态服务（随机端口）经 HTTP 供给，Chrome 不再打开本地文件；文件读取发生在 python 进程，客户端对进程文件访问的可见性不变，**监控不被关闭、不被致盲**。wrapper 与 artifact 同源 → `contentDocument` 直读，**不再需要跨源本地读 flag**。外部出站仍代理黑洞封死。bypass 缺省 `<-loopback>`（连回环也走黑洞）；传入本次端口时该 token 被替换，Chromium 的**隐式回环例外**随之恢复——放行的不止本次端口而是全部回环地址，故「只窄化放行自己的端口」这一旧说法不成立（外部出站仍封死，离线保真口径不变）。收紧为 `<-loopback>;<addr>` 的组合写法**已于 2026-12-10 受控实测确认可用**：本次端口可达、**另一个回环端口被黑洞吞掉**、外部出站仍封死（`fetch(mode:'no-cors')` 三目标判据，非目视）。即组合写法能真正只窄化放行本次端口，原「改错会吞掉自己供页端口」的担忧**已证伪**。**现状代码仍只列端口**（放行全部回环，比必要更宽），是否收紧待用户裁决；缺省 `<-loopback>`（不传 bypass）实测连自己的供页端口也加载不到（`--dump-dom` 空输出），故回环供页必须传 bypass。
 
-供页根由 `serve_root_for(page)` 解析：按页面自身 `src`/`href` 里 `../` 的最大层数向上扩，覆盖上级目录资源（assets/字体/嵌套 iframe），否则回环供页返回 404 错误文档而浏览器视其为正常页 → 静默判过。**嵌套 iframe 内部**的 `../` 不在扫描范围，须用 `audit_iframe_overflow.py --serve-root DIR` 显式指定。探针副本（`_probe-*` 前缀）由 `probe_copy` 写**独立临时目录**（`mkstemp` O_EXCL 随机名），经同一服务的 `/__probe__/` 前缀同源供给，用后即删——**不落交付目录**：固定名 `_probe-*-<pid>.html` 会覆盖并删除同名用户文件（数据丢失），交付目录只读时写入即失败，且副本会污染扫描发现契约。iframe src 用 `rel_src` 给出的**根相对 URL**（URL 编码 + HTML 转义），资源仍按 artifact 自身 URL 解析，故副本与 artifact 不同目录不再断裂相对资源。服务**禁目录列表、禁符号链接越界**（供页根可能是交付根甚至其上级）。**禁把待渲染文件搬进 Chrome profile 目录来规避审计。**
+供页根由 `serve_root_for(page)` 解析：按页面自身 `src`/`href` 里 `../` 的最大层数向上扩，覆盖上级目录资源（assets/字体/嵌套 iframe），否则回环供页返回 404 错误文档而浏览器视其为正常页 → 静默判过。**嵌套 iframe 内部**的 `../` 不在扫描范围，须用 `audit_iframe_overflow.py --serve-root DIR` 显式指定。探针副本（`_probe-*` 前缀）由 `probe_copy` 写**独立临时目录**（`mkstemp` O_EXCL 随机名），经同一服务的 `/__probe__/` 前缀同源供给，用后即删——**不落交付目录**：固定名 `_probe-*-<pid>.html` 会覆盖并删除同名用户文件（数据丢失），交付目录只读时写入即失败，且副本会污染扫描发现契约。iframe src 用 `rel_src` 给出的**根相对 URL**（URL 编码 + HTML 转义），资源仍按 artifact 自身 URL 解析，故副本与 artifact 不同目录不再断裂相对资源。`rel_src` **两侧都 resolve**：`serve_root_for` 返回已 resolve 的根，而 `.sh` 入口用 `abspath`（不解析符号链接），macOS `/tmp`→`/private/tmp` 下跨命名空间算 relpath 会产出 `../../../../tmp/...`，浏览器归一后 404 错误文档被当正常页 → 测高/审计静默判过（2026-12-10 实测抓到并修复，selfcheck 符号链接用例 + 变异 ZT-29 锁定）。服务**禁目录列表、禁符号链接越界**（供页根可能是交付根甚至其上级）。**禁把待渲染文件搬进 Chrome profile 目录来规避审计。**
 
-**Chrome profile 目录禁落仓库/交付目录内（2026-12-09 18:08 起日志实证）**：`--user-data-dir` 指向受监控源码目录时，Chrome 打开**自己的 profile 内部文件**（`Variations`、`Default/shared_proto_db/CURRENT`、`MANIFEST-000001`、`Session Storage`、`GPUCache/data_0`）同样被判 `file_send_limit`——实测 `/Users/kangll13/aiot/AIOTK/validation/_chrome-uke_ovpj/` 产生 371 行命中、18 点后 127 个审计块，而同一时段经回环供页的手册内容 **0 内容审计**。即回环供页只消除「打开待渲染内容」这一触发点，**不覆盖 Chrome 自身 profile I/O**。三个渲染脚本均**不设 `--user-data-dir`**（用默认 profile，实测增量 0），此设计由 selfcheck 静态守卫锁定；要改为独立临时 profile 须先受控实测该目录是否同样被判审计，未实测禁改。看门狗 `--marker _chrome-` 命中属**按设计正确捕获**，不得放宽。
+**Chrome profile 目录禁落仓库/交付目录内（2026-12-09 18:08 起日志实证）**：`--user-data-dir` 指向受监控源码目录时，Chrome 打开**自己的 profile 内部文件**（`Variations`、`Default/shared_proto_db/CURRENT`、`MANIFEST-000001`、`Session Storage`、`GPUCache/data_0`）同样被判 `file_send_limit`——实测 `/Users/kangll13/aiot/AIOTK/validation/_chrome-uke_ovpj/` 产生 371 行命中、18 点后 127 个审计块，而同一时段经回环供页的手册内容 **0 内容审计**。即回环供页只消除「打开待渲染内容」这一触发点，**不覆盖落在受监控目录内的 Chrome profile I/O**。
+
+**触发是路径依赖，不是 profile I/O 本身（2026-12-10 对照实测）**：同一回环供页 fixture，唯一变量为是否设 `--user-data-dir`——默认 profile 与**仓库外**临时 profile（`/tmp/zt-verify3-*/t2profile`）两遍 **ES 新增均 0 行、0 审计块、0 profile 关键字命中**。故 18:08 事件的成因是 profile **落在受监控源码目录内**（`AIOTK/validation/`），而非「Chrome 读写自身 profile」这一动作普遍触发。**单样本边界**：新建 profile、单次短渲染，不外推为「仓库外 profile 长会话/多页批量必不触发」（18:08 那批是 127 块的较长会话）。
+
+三个渲染脚本均**不设 `--user-data-dir`**（用默认 profile，实测增量 0），此设计由 selfcheck 静态守卫锁定；**禁把 profile 指向仓库/交付目录内**这条禁令不变。改为仓库外独立临时 profile 已有单样本零审计证据，但是否切换须用户裁决 + 安全团队裁定，未裁决禁改。看门狗 `--marker _chrome-` 命中属**按设计正确捕获**，不得放宽。
 
 **证据边界**：样本级实证（受控合成样本 + 全站审计 + 多轮重复零可归因告警、几何等价），**不外推**为「所有文件所有场景必不触发」；也不能断言文件正文未外传（历史报告含截图引用）。管控意图争点须**安全团队裁定**，不由 agent 判定；若判属规避须停止渲染。
 
@@ -75,17 +79,18 @@ ARCHIFY_RENDER_APPROVED=1 python3 <skill-dir>/scripts/dlp_watch.py \
 - 不保证「一切请求零出站」——WebRTC、非代理感知的组件或系统级流量可能绕过；`127.0.0.1:1` 若被本机代理占用，请求会被真实转发（用前先确认该端口无监听）。
 - 要**证明**零外联，须在实际网络隔离/受控环境里做流量观测（抓包或出站日志）；未做观测时该项结论只能记「待人工验证」，不得写成已验证的零出站。
 - **禁 `--host-resolver-rules="MAP * ~NOTFOUND"`**——解析/连接尝试本身仍被零信任客户端捕获（2026-11-27 用户纠正，旧口径已废弃）。
-- 回环供页时 bypass 传 `--proxy-bypass-list=127.0.0.1:<本次随机端口>`（`loopback_serve.chrome_args(..., bypass=...)` 已按此实现，禁手改回宽放行）。**注意**：该写法替换掉了 `<-loopback>`，Chromium 的隐式回环例外随之恢复，放行的不止本次端口而是全部回环地址；外部出站仍封死，故离线保真口径不变。改成 `<-loopback>;<addr>` 组合的浏览器实际语义**未经实测**，未实测禁改（改错会把自己的供页端口也吞进黑洞）。
+- 回环供页时 bypass 传 `--proxy-bypass-list=127.0.0.1:<本次随机端口>`（`loopback_serve.chrome_args(..., bypass=...)` 已按此实现，禁手改回宽放行）。**注意**：该写法替换掉了 `<-loopback>`，Chromium 的隐式回环例外随之恢复，放行的不止本次端口而是全部回环地址；外部出站仍封死，故离线保真口径不变。组合写法 `<-loopback>;<addr>` **已实测可真正只放行本次端口**（另一回环端口被吞、外部仍封死），收紧与否待用户裁决；不传 bypass 则自己的供页端口也被吞（页面加载不到）。
 
 measure_iframe_height.sh / measure_shell_bottoms.py / audit_iframe_overflow.py 已经 `loopback_serve` 内置断网参数全套 + 回环供页 + 闸门。手动 Chrome 截图/渲染验证时同样全套带上，且**同样禁直开本地文件**——手动验证也须走回环供页并经 dlp_watch.py。**手动命令同样禁把 `--user-data-dir` 指向仓库/交付目录内**（Chrome 自身 profile I/O 会被判审计，见上文 18:08 实证）；不设该参数即用默认 profile。
 
 ## 离线化后验证
 
 - 全部页面断网渲染 0 失败 0 触边。脚本：`scripts/measure_shell_bottoms.py <root>` 先记基线 → 内嵌后 `--offline --baseline <基线json>` 比对（两遍均带断网参数全套 + 回环供页；角落像素口径仅适用白底 shell，artifact 定高禁走像素口径）。**两遍都须用户设 `ARCHIFY_RENDER_APPROVED=1` 并经 `dlp_watch.py` 执行**，基线与离线同口径才可比。
+- **角落像素口径的具体失效形（2026-12-10 实测）**：`bottom_of` 取 `px[2,2]` 当背景色，故①渐变背景每行都异于角落色 → bottom=画布高；②**内容贴左上角（body 无 padding/margin，首个色块从 y=0 起）会采到内容色** → 其下白底反被判为「异于背景」→ bottom=画布高。两者都报**触边 + exit 1**（fail-visible，须人工裁决），不静默判过；但**不得把这类误报当真实布局塌陷**。判据：加大 `--canvas-h` 复测，bottom 随画布增长即属口径失效，bottom 稳定在内容真实高度即属真实触边（实测 25000px 内容在 20000 画布下报触边，30000 画布下得 25020 且 exit 0）。白底 shell 须留 padding 让角落回归背景色。
 - bottom 与联网基线的小幅偏差（实测 -108~+19px）判定为**真实字体首次生效**，不是回归——此前远程字体从未加载成功，所谓「联网基线」其实就是系统回退。
 - 视觉抽查混合中英文页、衬线标题页、callout 页：无漏字无破图。
 - 对照实验禁把页面壳单独抽到子目录（iframe 相对路径断裂会破图，易误判为字体问题）；临时对照文件放根目录，验收通过后按 SKILL.md 清理纪律处置（当前保守执行限制：只清理未跟踪的可再生副本，已跟踪文件一律保留）。
 - 收尾扫描加远程字体引用回归守卫（grep `fonts.googleapis.com`）与渲染期自动外联守卫（`wrap_up_scan.py` 的 `autoload_remote` 覆盖页面/artifact/index，命中即 problem）。
-- iframe 溢出审计交付必检带 `audit_iframe_overflow.py --require-pages`：指定页不存在或 `--glob` 零匹配判 ERROR exit 1，不得空扫描判过；「页存在但无 iframe」记 WARN（不改 exit code，母页可能本就无产物），汇总「待人工裁决 WARN: N」须逐条裁决。结果提取取**最后一个** `<div id="p">…</div>`（最终 DOM 状态），不用宽松 `RESULT::([^<]+)`——wrapper 自身脚本源码含该字面量会误匹配脚本碎片；NO_ACCESS/PENDING 显式归因（不输出脚本碎片），畸形 FRAME 行降级 ERROR 不崩溃。
+- iframe 溢出审计交付必检带 `audit_iframe_overflow.py --require-pages`：指定页不存在或 `--glob` 零匹配判 ERROR exit 1，不得空扫描判过；「页存在但无 iframe」**仅 `--require-pages` 必检模式**记 [WARN]（不改 exit code，母页可能本就无产物），汇总「待人工裁决 WARN: N」须逐条裁决；未声明必检时只打印「无 iframe」、WARN 计数 0（2026-12-10 实测确认，旧文档未限定必检模式属口径错误）。结果提取取**最后一个** `<div id="p">…</div>`（最终 DOM 状态），不用宽松 `RESULT::([^<]+)`——wrapper 自身脚本源码含该字面量会误匹配脚本碎片；NO_ACCESS/PENDING 显式归因（不输出脚本碎片），畸形 FRAME 行降级 ERROR 不崩溃。
 - **供页方式变更后须复核几何等价，不是只看零告警**：archify overflow-settle 是带滚动条反馈的**双稳态**迭代，读数可能在两个吸引子间跳（实测 ±15px 滚动条宽度差，overflowX 由 −15 变 0 而 flag 仍 OK）；单页差异须先归因双稳态再判回归，禁把双稳态当供页回归。**禁脱离真实 iframe 嵌套单独直渲 artifact 定高**——脱离嵌套会落到不同吸引子，读数不是页面实际渲染态。多 iframe 页的截图分段须逐页复核。
 - 基线 json 里旧供页方式捕获的读数保留作历史，不覆盖；新读数另存并在报告里标明供页方式，避免把两种口径混算 delta。

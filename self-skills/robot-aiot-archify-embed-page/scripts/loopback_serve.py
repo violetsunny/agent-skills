@@ -139,8 +139,15 @@ def rel_src(page, root):
 
     不编码则 `#`/`?` 被当 fragment/query（页面 404），不转义则引号/`&` 破坏属性。
     用根相对路径而非裸文件名：探针副本不在页面目录，裸名会解析到错误位置。
+
+    两侧都 resolve：`serve_root_for` 返回已 resolve 的根，而调用方的 page 可能未
+    resolve（.sh 用 abspath 不解析符号链接）。macOS `/tmp`→`/private/tmp` 等符号链接下
+    跨命名空间算 relpath 会产出 `../../../../tmp/...`，浏览器归一后 404 错误文档被当
+    正常页 → 测高/审计静默判过。
     """
-    rel = os.path.relpath(page, root).replace(os.sep, "/")
+    rel = os.path.relpath(Path(page).resolve(), Path(root).resolve()).replace(
+        os.sep, "/"
+    )
     return html.escape("/" + urllib.parse.quote(rel, safe="/"), quote=True)
 
 

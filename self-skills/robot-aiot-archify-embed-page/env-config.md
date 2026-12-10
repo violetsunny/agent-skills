@@ -14,7 +14,7 @@
 - `<交付根>/_spec/`：spec.md（交付规格）、tasks.md（任务图，完整档）、evidence/<票ID>.md（逐票证据账）；轻量档规格与任务合并单文件、证据可内联。见 references/task-flow.md
 - **渲染探针副本**：`<系统临时目录>/archify-probe-*/_probe-height-*.html`、`_probe-verify-*.html`（measure_iframe_height.sh）、`_probe-overflow-*.html`（audit_iframe_overflow.py）、`_probe-selfcheck-*.html`（selfcheck）。由 `loopback_serve.probe_copy` 用 `mkstemp`（O_EXCL 随机名）写入**独立临时目录**、用后即删，经回环服务的 `/__probe__/` 前缀同源供给。**不落交付目录**：固定名 `_probe-*-<pid>.html` 会覆盖并删除同名用户文件，交付目录只读时写入即失败，且污染扫描发现契约；`_probe-` 前缀仍供 dlp_watch 归因。副本与 artifact 不同目录**不再**断裂相对资源——iframe src 用 `rel_src` 的根相对 URL，资源按 artifact 自身 URL 解析。**禁搬进 Chrome profile 目录规避审计**
 - **供页根**：由 `loopback_serve.serve_root_for(page)` 按页面自身 `../` 引用层数向上扩（覆盖上级目录资源），非固定等于交付根；嵌套 iframe 内部的 `../` 须用 `audit_iframe_overflow.py --serve-root DIR` 显式指定。服务禁目录列表、禁符号链接越界
-- **Chrome profile**：三个渲染脚本均**不设 `--user-data-dir`**（用默认 profile）。**禁把 profile 目录指向仓库/交付目录内**——Chrome 打开自身 profile 内部文件（Variations/shared_proto_db/Session Storage/GPUCache）同样被判 `file_send_limit`（2026-12-09 18:08 起实证，见 references/offline-env.md）；改为独立临时 profile 须先受控实测，未实测禁改
+- **Chrome profile**：三个渲染脚本均**不设 `--user-data-dir`**（用默认 profile），由 selfcheck 静态守卫锁定。**禁把 profile 目录指向仓库/交付目录内**——profile 落受监控源码目录内时其内部文件（Variations/shared_proto_db/Session Storage/GPUCache）被判 `file_send_limit`（2026-12-09 18:08 实证 371 行/127 块）。**触发是路径依赖**：2026-12-10 对照实测默认 profile 与仓库外临时 profile（`/tmp` 下）ES 新增均 0，故非 profile I/O 普遍触发；单样本不外推长会话。是否切换仓库外独立 profile 须用户裁决 + 安全团队裁定，未裁决禁改（见 references/offline-env.md）
 
 ## 验证
 
